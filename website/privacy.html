@@ -4,32 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy Policy · Sora Notch</title>
-<meta name="description" content="Privacy Policy for Sora Notch 1.0.0 on Windows and macOS: no accounts, no advertising, no analytics or tracking.">
-<meta name="theme-color" content="#fbfbfd">
-<link rel="icon" type="image/png" href="/img/favicon-64.png">
-<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
-<link rel="stylesheet" href="/style.css">
-<style>.doc table{width:100%!important;min-width:0!important;max-width:100%!important;display:table!important;table-layout:fixed;border-collapse:collapse;margin:16px 0}.doc th,.doc td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid rgba(0,0,0,.08);overflow-wrap:anywhere;font-size:.95em}.doc code{overflow-wrap:anywhere}</style>
+<meta name="description" content="Privacy Policy for Sora Notch on Windows and macOS: no accounts, no advertising, no analytics or tracking.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/png" href="img/favicon-64.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preload" href="fonts/Poppins-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('js')</script>
+<link rel="stylesheet" href="style.css">
+<script src="main.js" defer></script>
 </head>
-<body>
+<body class="page">
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="nav">
-  <div class="bar wrap">
-    <a class="brand" href="/" aria-label="Sora Notch home"><img src="/img/icon.png" alt="" width="26" height="26">Sora Notch</a>
-    <ul>
-      <li><a href="/#features">Features</a></li>
-      <li><a href="/#privacy">Privacy</a></li>
-      <li><a href="/#install">Install</a></li>
-      <li><a href="/#faq">FAQ</a></li>
-    </ul>
-    <a class="btn btn-dark btn-sm" href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">Download</a>
+<header class="nav solid" id="nav">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="img/icon.png" alt="" width="32" height="32">Sora Notch</a>
+    <nav class="menu" aria-label="Main">
+      <a class="l" href="/#features">Features</a>
+      <a class="l" href="/#editions">Download</a>
+      <a class="l" href="/#faq">FAQ</a>
+      <a class="pill sm" href="/#editions">Get Sora</a>
+    </nav>
   </div>
 </header>
 
 <main id="main" class="doc wrap">
 <h1>Privacy Policy for Sora Notch</h1>
-  <p class="updated">Last updated: November 20, 2026 (version 1.0.0)</p>
+  <p class="updated">Last updated: December 3, 2026 (version 1.0.0)</p>
 <p>Sora Notch ("Sora") is a desktop companion for Windows and macOS, made by Aqmilo Works. A small notch at the top of your screen shows the time, weather, a calendar, to-dos, alarms, a focus timer, music controls, market prices, a system monitor, a clipboard board, a file tray, file sending and receiving, and the status of AI coding agents. This policy explains what Sora does with your information.</p>
 <h2>The short version</h2>
 <ul>
@@ -77,7 +78,11 @@
 <li>
 <strong>Files you receive</strong> with LocalSend, only after you accept them: saved in your Downloads folder.</li>
 <li>
-<strong>Meeting recordings</strong> (GitHub version, only if you turn the meeting recorder on): audio of the app or the PC audio you choose and, if you allow it, your microphone, saved in <code>Documents\Sora Recordings</code> with the transcripts and summaries made from them.</li>
+<strong>Meeting recordings</strong> (GitHub version, only if you turn the meeting recorder on): audio of the app, the browser tab or the PC audio you choose and, if you allow it, your microphone, saved in <code>Documents\Sora Recordings</code> with the transcripts and summaries made from them. The saved files are encrypted (AES-256-GCM) with a key that Windows protects for your account, and the file and folder names are scrambled. They cannot be opened on another PC or Windows account, and they are lost if that key is lost (for example after reinstalling Windows). While a meeting is being recorded or processed, a plain working copy stays in <code>%LOCALAPPDATA%\com.nook.desktop\meeting-work</code>; Sora locks it again afterwards and overwrites the plain file.</li>
+<li>
+<strong>Shared meeting copies</strong> (GitHub version, only when you click Share): a plain copy of the audio (M4A), summary or transcript (PDF) in <code>Downloads\Sora Shared</code>, or one password-protected ZIP if you set a password. These copies are not encrypted by Sora unless you set the password.</li>
+<li>
+<strong>Sora Contact</strong> (only if you turn it on): the contacts you added (their public keys and names) and this computer's own key, encrypted on your PC like the chat history. Unfinished incoming files are kept as partial files until the transfer ends.</li>
 <li>
 <strong>Chat history</strong> (GitHub version, only if you turn chat on): notifications and messages shown in the notch, kept for 30 days and encrypted with a key that Windows protects for your account. You can turn this off, delete single entries or clear all of it.</li>
 <li>
@@ -156,6 +161,11 @@
 <td>A standard web request to look for a newer version, then the download from the GitHub release. The download is checked against the update information signed by the publisher before it is installed. No identifier is sent.</td>
 </tr>
 <tr>
+<td>Sora Contact (GitHub version, off by default; only after you turn it on)</td>
+<td>The public relay and discovery servers of the iroh project (n0.computer), used only to help two Sora computers find each other</td>
+<td>This computer's public key and its network addresses, including your IP address. A contact you add can see your IP address once a direct connection is made. Files, file names and your contacts' names are never sent to these servers: file data goes straight between the two computers.</td>
+</tr>
+<tr>
 <td>Chat helper updates (GitHub version, chat on)</td>
 <td>update.soranotch.com</td>
 <td>A standard request to look for a newer helper; a random number decides when your PC gets it. No identifier is sent.</td>
@@ -182,8 +192,9 @@
 <p>When you use <strong>Send</strong> (LocalSend or Quick Share), files go directly from your computer to the device you choose on your local network. They do not pass through any Sora server. Sora looks for nearby devices on your network (and may use Bluetooth to wake nearby Android phones) only while you are scanning.</p>
 <p><strong>Receiving with LocalSend:</strong> while Sora runs, the LocalSend app on your own network can find it (Sora answers LocalSend's search with "Sora · " and your computer's name). A device that wants to send you files is shown under the notch with its name, the number of files and their size. Nothing is saved unless you click Accept; Deny, or no answer within a minute, refuses them. Accepted files go straight from that device into your Downloads folder and the Tray, with no server in between.</p>
 <p><strong>Send to iPhone or Mac</strong> shows a QR code and a separate 6-digit code. The phone opens a static page, connects straight to your computer over your local network and must enter the code before it sees any file name or can download anything. Files travel between your computer and that device, encrypted, with no Sora server in between. The link works once and closes after 30 minutes without use or when you press Disconnect. An upload from a phone needs your approval.</p>
+<p><strong>Sora Contact</strong> (GitHub version) sends files from one Sora to another over the internet. It is off until you turn it on. You add a contact once with a single-use invite code (valid for 10 minutes) and confirm that the same 6 digits show on both computers. Every transfer must be accepted by the receiver; anyone who is not a contact is turned away without reading anything. The connection is encrypted (QUIC, TLS 1.3) between the two computers' own keys, and files only travel over a direct connection. The public servers named above only help the two computers find each other. A broken transfer continues where it stopped, and the finished file is checked with SHA-256.</p>
 <h2>Recording meetings (GitHub version)</h2>
-<p>The meeting recorder is off until you turn it on. It records only the app or audio you choose, shows a red dot in the notch while recording, and asks you to confirm before it records a browser or all PC audio. Tell the people in a meeting that you record it where the law or their expectations require it. Transcripts and summaries are made on your PC unless you turn on cloud summaries.</p>
+<p>The meeting recorder is off until you turn it on. It records only the app, browser tab or audio you choose, shows a red dot in the notch while recording, and asks you to confirm before it records a browser or all PC audio. A new recording starts only when you press Record. To record one browser tab (Chrome, Edge and other Chromium browsers), Sora opens its own recorder page in your browser; the page talks to Sora only through a local address on your computer (127.0.0.1, protected by a random token) and the browser asks you which tab to share. Only that tab's audio is kept. Tell the people in a meeting that you record it where the law or their expectations require it. Transcripts and summaries are made on your PC unless you turn on cloud summaries.</p>
 <h2>Permissions</h2>
 <ul>
 <li>
@@ -202,28 +213,14 @@
 <footer>
   <div class="wrap">
     <div class="fgrid">
-      <div>
-        <a class="brand" href="/"><img src="/img/icon.png" alt="" width="26" height="26">Sora Notch</a>
-        <p class="fine">A friendly notch for Windows and macOS. © 2026 Aqmilo Works. Sora is not affiliated with Microsoft, Google or any music or lyrics service.</p>
-      </div>
-      <div>
-        <h4>Product</h4>
-        <ul>
-          <li><a href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">Download</a></li>
-          <li><a href="https://github.com/Aqmilo-Works/sora-notch">GitHub</a></li>
-          <li><a href="mailto:aqmilooooo@gmail.com">aqmilooooo@gmail.com</a></li>
-        </ul>
-      </div>
-      <div>
-        <h4>Legal</h4>
-        <ul>
-          <li><a href="/privacy">Privacy Policy</a></li>
-          <li><a href="https://github.com/Aqmilo-Works/sora-notch/blob/main/LICENSE">License: GPL-3.0</a></li>
-        </ul>
-      </div>
+      <div><small>Say hello</small><div class="big">Sora Notch</div><p class="brandline">A friendly notch for Windows and Mac.</p></div>
+      <div><small>Get it</small><a href="https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct">Windows (Microsoft Store)</a><a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.0.0/SoraNotch-1.0.0-macOS.dmg">Mac (.dmg)</a><a href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">All downloads</a></div>
+      <div><small>Help</small><a href="/#faq">Questions</a><a href="https://github.com/Aqmilo-Works/sora-notch/issues">Report a problem</a></div>
+      <div><small>Legal</small><a href="privacy.html">Privacy</a><a href="https://github.com/Aqmilo-Works/sora-notch/blob/main/LICENSE">GPL-3.0 license</a></div>
     </div>
-    <div class="wordmark" aria-hidden="true">Sora Notch</div>
+    <div class="fbar"><span>© 2026 Sora Notch</span><span><a href="https://github.com/Aqmilo-Works/sora-notch">GitHub</a></span></div>
   </div>
+  <div class="mark" aria-hidden="true"><span>Sora Notch</span></div>
 </footer>
 </body>
 </html>
