@@ -1,6 +1,6 @@
 # Privacy Policy for Sora Notch
 
-Last updated: November 20, 2026 (version 1.0.0)
+Last updated: December 3, 2026 (version 1.0.0)
 
 Sora Notch ("Sora") is a desktop companion for Windows and macOS, made by Aqmilo Works. A small notch at the top of your screen shows the time, weather, a calendar, to-dos, alarms, a focus timer, music controls, market prices, a system monitor, a clipboard board, a file tray, file sending and receiving, and the status of AI coding agents. This policy explains what Sora does with your information.
 
@@ -34,7 +34,9 @@ Sora saves the following only on your computer, in its app data folder (`%APPDAT
 * The list of files you place in the Tray and in Send (paths and sizes, not copies of the files).
 * **Clipboard board:** text, links and images you copy, for 7 days (items you pin with Keep stay until you remove them). Sora skips what a password manager marks as "do not store". Text found in copied pictures (OCR) is read on your computer and never leaves it.
 * **Files you receive** with LocalSend, only after you accept them: saved in your Downloads folder.
-* **Meeting recordings** (GitHub version, only if you turn the meeting recorder on): audio of the app or the PC audio you choose and, if you allow it, your microphone, saved in `Documents\Sora Recordings` with the transcripts and summaries made from them.
+* **Meeting recordings** (GitHub version, only if you turn the meeting recorder on): audio of the app, the browser tab or the PC audio you choose and, if you allow it, your microphone, saved in `Documents\Sora Recordings` with the transcripts and summaries made from them. The saved files are encrypted (AES-256-GCM) with a key that Windows protects for your account, and the file and folder names are scrambled. They cannot be opened on another PC or Windows account, and they are lost if that key is lost (for example after reinstalling Windows). While a meeting is being recorded or processed, a plain working copy stays in `%LOCALAPPDATA%\com.nook.desktop\meeting-work`; Sora locks it again afterwards and overwrites the plain file.
+* **Shared meeting copies** (GitHub version, only when you click Share): a plain copy of the audio (M4A), summary or transcript (PDF) in `Downloads\Sora Shared`, or one password-protected ZIP if you set a password. These copies are not encrypted by Sora unless you set the password.
+* **Sora Contact** (only if you turn it on): the contacts you added (their public keys and names) and this computer's own key, encrypted on your PC like the chat history. Unfinished incoming files are kept as partial files until the transfer ends.
 * **Chat history** (GitHub version, only if you turn chat on): notifications and messages shown in the notch, kept for 30 days and encrypted with a key that Windows protects for your account. You can turn this off, delete single entries or clear all of it.
 * **Chat sessions** (GitHub version, only if you link WhatsApp or Telegram): the login session of the account you linked, encrypted on your PC. Unlinking deletes it.
 
@@ -64,10 +66,11 @@ Sora only sends what each feature needs:
 |Send to iPhone or Mac (QR code)|Sora's static page (send.soranotch.com and share.soranotch.com), Cloudflare DNS (cloudflare-dns.com)|A random installation name and your computer's local network address, so the page can reach your computer and your phone can trust it. File names and files are never sent.|
 |Plan usage (only if AI agent is on)|api.anthropic.com|A request with your own Claude Code login, to show your plan usage. Nothing else.|
 |Updates (GitHub version and Mac app)|update.soranotch.com, then GitHub (github.com)|A standard web request to look for a newer version, then the download from the GitHub release. The download is checked against the update information signed by the publisher before it is installed. No identifier is sent.|
+|Sora Contact (GitHub version, off by default; only after you turn it on)|The public relay and discovery servers of the iroh project (n0.computer), used only to help two Sora computers find each other|This computer's public key and its network addresses, including your IP address. A contact you add can see your IP address once a direct connection is made. Files, file names and your contacts' names are never sent to these servers: file data goes straight between the two computers.|
 |Chat helper updates (GitHub version, chat on)|update.soranotch.com|A standard request to look for a newer helper; a random number decides when your PC gets it. No identifier is sent.|
 |WhatsApp and Telegram (GitHub version, only if you link them)|WhatsApp and Telegram|Your messages and replies, exactly as the official apps send them. Sora uses an unofficial connection for WhatsApp: WhatsApp may limit accounts that use one.|
 |Meeting recorder packages (GitHub version, only when you click Install)|GitHub (github.com) and Hugging Face (huggingface.co)|A standard download request for the model or engine you chose. Nothing about you is sent.|
-|Meeting summaries in the cloud (GitHub version, off by default; only when you turn it on and click Summarize)|The AI service you choose and enter a key for (Claude, OpenAI, or another OpenAI-compatible server)|The transcript of that meeting and your key. Sora warns you before this. Your key is stored encrypted on your PC.|
+|Meeting transcripts and summaries in the cloud (GitHub version, off by default; only when you choose a cloud service for meetings, enter your key and allow it)|The AI service you choose (for example OpenAI, Claude, Gemini, Groq, OpenRouter, or another OpenAI-compatible server)|For a cloud transcript: the audio of that meeting, in parts, also while it is being recorded if you chose that. For a summary: its transcript. Your key goes with each request and is stored encrypted on your PC.|
 
 These services receive your IP address as part of any internet request, and they handle it under their own privacy policies. Sora does not send them your name, your files, your events or any account details beyond what is listed.
 
@@ -79,9 +82,11 @@ When you use **Send** (LocalSend or Quick Share), files go directly from your co
 
 **Send to iPhone or Mac** shows a QR code and a separate 6-digit code. The phone opens a static page, connects straight to your computer over your local network and must enter the code before it sees any file name or can download anything. Files travel between your computer and that device, encrypted, with no Sora server in between. The link works once and closes after 30 minutes without use or when you press Disconnect. An upload from a phone needs your approval.
 
+**Sora Contact** (GitHub version) sends files from one Sora to another over the internet. It is off until you turn it on. You add a contact once with a single-use invite code (valid for 10 minutes) and confirm that the same 6 digits show on both computers. Every transfer must be accepted by the receiver; anyone who is not a contact is turned away without reading anything. The connection is encrypted (QUIC, TLS 1.3) between the two computers' own keys, and files only travel over a direct connection. The public servers named above only help the two computers find each other. A broken transfer continues where it stopped, and the finished file is checked with SHA-256.
+
 ## Recording meetings (GitHub version)
 
-The meeting recorder is off until you turn it on. It records only the app or audio you choose, shows a red dot in the notch while recording, and asks you to confirm before it records a browser or all PC audio. Tell the people in a meeting that you record it where the law or their expectations require it. Transcripts and summaries are made on your PC unless you turn on cloud summaries.
+The meeting recorder is off until you turn it on. It records only the app, browser tab or audio you choose, shows a red dot in the notch while recording, and asks you to confirm before it records a browser or all PC audio. A new recording starts only when you press Record. To record one browser tab (Chrome, Edge and other Chromium browsers), Sora opens its own recorder page in your browser; the page talks to Sora only through a local address on your computer (127.0.0.1, protected by a random token) and the browser asks you which tab to share. Only that tab's audio is kept. Tell the people in a meeting that you record it where the law or their expectations require it. Transcripts and summaries are made on your PC unless you choose and allow a cloud service for them.
 
 ## Permissions
 
