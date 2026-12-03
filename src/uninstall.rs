@@ -1,7 +1,7 @@
 //! "Uninstall Sora" in Settings, for the copies no installer manages: the portable Sora.exe and Sora.app on a Mac. It
 //! leaves nothing behind, so a new download starts from the first-run setup: the coding agents' hooks that call Sora,
 //! "Start with Windows" / "Open at login", every folder of Sora's data, cache and web data, and the program itself.
-//! The .msi does the same on its own uninstall (installer/Sora.wxs); the Store removes a package's data itself.
+//! The .msi does the same on its own uninstall (installer/Sora.wxs, via `Sora.exe --before-uninstall`); the Store removes a package's data itself. Meeting recordings are opened first (meeting_store.rs `release_all`) and stay as plain files.
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
@@ -13,6 +13,18 @@ fn kind() -> &'static str {
         if exe.starts_with(PathBuf::from(local).join("Programs").join("Sora")) { return "installer"; }
     }
     "self"
+}
+
+/// The .msi's uninstall runs `Sora.exe --before-uninstall` (installer/Sora.wxs) before it deletes anything: the coding agents'
+/// hooks come out and the sealed meeting recordings are opened, as in `uninstall_sora`, without a window.
+pub fn before_msi_uninstall() {
+    for agent in crate::agents::hooked_agents() { let _ = crate::agents::agent_hooks_set(agent.into(), false); }
+    if let (Some(roaming), Some(local)) = (std::env::var_os("APPDATA"), std::env::var_os("LOCALAPPDATA")) {
+        let id = "com.nook.desktop";
+        // The wizard's "Delete my Sora data" box passes --unlock-recordings; kept data keeps its sealed recordings and their key.
+        let unlock = std::env::args().any(|a| a == "--unlock-recordings");
+        crate::meeting::release_all(&PathBuf::from(roaming).join(id), &PathBuf::from(local).join(id), unlock);
+    }
 }
 
 #[tauri::command]
@@ -53,6 +65,8 @@ pub fn uninstall_sora(app: AppHandle) -> Result<(), String> {
     for agent in crate::agents::hooked_agents() { let _ = crate::agents::agent_hooks_set(agent.into(), false); }
     crate::startup::stop_for_uninstall(&app);
     let p = app.path();
+    // Sealed meeting recordings open only with a key that goes with the data: they are opened first and stay as plain files.
+    if let (Ok(data), Ok(local)) = (p.app_data_dir(), p.app_local_data_dir()) { crate::meeting::release_all(&data, &local, true); }
     let tauri_dirs = [p.app_data_dir(), p.app_local_data_dir(), p.app_cache_dir(), p.app_config_dir(), p.app_log_dir()].into_iter().flatten().collect();
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut gone = data_dirs(tauri_dirs, home.as_deref(), &app.config().identifier);

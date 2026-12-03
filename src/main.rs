@@ -453,6 +453,8 @@ fn start_outside_click_monitor(app: tauri::AppHandle) {
 fn main() {
     // An AI agent's hook: forward its event to the running Sora and leave at once (agents.rs).
     if agents::relay() { return; }
+    // The .msi's uninstall: tidy what Sora put outside its own folders before the program goes (uninstall.rs).
+    if std::env::args().any(|a| a == "--before-uninstall") { uninstall::before_msi_uninstall(); return; }
     // After a self-update the previous process may still be closing: wait, then tidy up its renamed file.
     if std::env::args().any(|a| a == "--updated") { std::thread::sleep(std::time::Duration::from_millis(1800)); }
     platform::remove_old_update();

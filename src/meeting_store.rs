@@ -260,6 +260,50 @@ pub(super) fn migrate_plain(app: &AppHandle) {
         }
     }
 }
+/// Opens every sealed recording in `root` into a plain folder named after it (the layout Sora keeps before sealing), then
+/// removes the sealed copy. A recording that does not open is left as it is. Returns how many were opened.
+fn release_sealed(v: &Vault, root: &Path) -> usize {
+    let Ok(list) = std::fs::read_dir(root) else { return 0 };
+    let mut done = 0;
+    for e in list.flatten() {
+        let (dir, name) = (e.path(), e.file_name().to_string_lossy().to_string());
+        if !dir.is_dir() || name.len() != 24 || !name.chars().all(|c| c.is_ascii_hexdigit()) { continue; }
+        let Ok((_, bytes)) = v.open_bytes(&dir.join(v.file_name("data/meeting.json"))) else { continue };
+        let Ok(meta) = serde_json::from_slice::<Meta>(&bytes) else { continue };
+        if !valid_id(&meta.id) || v.folder_name(&meta.id) != name { continue; }
+        let mut out = root.join(&meta.id);
+        for n in 2.. { if !out.exists() { break; } out = root.join(format!("{} ({n})", meta.id)); }
+        if unpack(v, &dir, &out).is_ok() && out.join("data").is_dir() { let _ = std::fs::remove_dir_all(&dir); done += 1; } else { let _ = std::fs::remove_dir_all(&out); }
+    }
+    done
+}
+/// Uninstall: the key that goes with Sora's data is the only way to open the sealed recordings, so they are opened first and
+/// stay in the recordings folder as plain files, the sound included. Recordings still plain in `meeting-work` (being made or
+/// worked on) move there too (they are plain whatever is chosen, and Sora seals them again on its next start). With `unlock` false
+/// (the data is kept for a reinstall) the sealed ones stay sealed with their key. Without a key file there is nothing sealed to open.
+pub fn release_all(app_data: &Path, local_data: &Path, unlock: bool) -> usize {
+    let s: Settings = std::fs::read(app_data.join("meeting.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let root = if s.folder.is_empty() { documents().join("Sora Recordings") } else { PathBuf::from(s.folder) };
+    let key_file = app_data.join("meeting.key");
+    let mut done = 0;
+    if unlock && key_file.is_file() {
+        if let Some(v) = crate::sealed::key(&key_file).ok().and_then(|k| Vault::new(&k).ok()) { done += release_sealed(&v, &root); }
+    }
+    if let Ok(list) = std::fs::read_dir(local_data.join("meeting-work")) {
+        for e in list.flatten() {
+            let from = e.path();
+            let to = root.join(file_name(&from));
+            if !from.is_dir() || to.exists() || !valid_id(&file_name(&from)) { continue; }
+            // shortcut: a copy when the folders are on different drives; both are Sora's own, so no cleanup beyond removing the source.
+            let moved = std::fs::rename(&from, &to).is_ok() || vault::files_under(&from).iter().all(|(rel, p)| {
+                let dst = to.join(rel);
+                dst.parent().map_or(true, |d| std::fs::create_dir_all(d).is_ok()) && std::fs::copy(p, &dst).is_ok()
+            }) && std::fs::remove_dir_all(&from).is_ok();
+            if moved { done += 1; }
+        }
+    }
+    done
+}
 fn file_name(p: &Path) -> String { p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() }
 
 #[cfg(test)]
@@ -274,6 +318,31 @@ mod tests {
         assert_eq!(canonical(id, &format!("data/{id}.json")).as_deref(), Some("data/meeting.json"));
         assert_eq!(canonical(id, &format!("data/{id}.transcript.json")).as_deref(), Some("data/transcript.json"));
         for skipped in ["Transkrip.txt", "Notulen.md", "data/transcript.json.tmp", "x.wav.part", "data/.tmpAb12"] { assert_eq!(canonical(id, skipped), None, "{skipped}"); }
+    }
+
+    #[test]
+    fn uninstall_opens_sealed_recordings_into_plain_folders() {
+        let temp = tempfile::tempdir().unwrap();
+        let (root, work) = (temp.path().join("rec"), temp.path().join("work"));
+        std::fs::create_dir_all(work.join("data")).unwrap();
+        std::fs::write(work.join("Rekaman.opus"), vec![7u8; 1_500_000]).unwrap();
+        let meta = Meta { id: "2026-12-03 10-00 Zoom".into(), title: "Weekly".into(), ..Default::default() };
+        std::fs::write(work.join("data/meeting.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+        std::fs::write(work.join("data/transcript.json"), b"words").unwrap();
+        let v = Vault::new(&[3u8; 32]).unwrap();
+        let sealed = root.join(v.folder_name(&meta.id));
+        store_files(&v, &sealed, &vault::files_under(&work)).unwrap();
+        // A folder that is not a sealed recording and a sealed one of another key stay untouched.
+        std::fs::create_dir_all(root.join("Mine")).unwrap();
+        let other = Vault::new(&[4u8; 32]).unwrap();
+        assert_eq!(release_sealed(&other, &root), 0);
+        assert!(sealed.is_dir());
+        assert_eq!(release_sealed(&v, &root), 1);
+        let plain = root.join(&meta.id);
+        assert_eq!(std::fs::read(plain.join("Rekaman.opus")).unwrap(), vec![7u8; 1_500_000]);
+        assert_eq!(std::fs::read(plain.join("data/transcript.json")).unwrap(), b"words");
+        assert!(!sealed.exists() && root.join("Mine").is_dir());
+        assert_eq!(release_sealed(&v, &root), 0);
     }
 
     #[test]
