@@ -29,11 +29,12 @@ static STATUS: Mutex<(String, f32)> = Mutex::new((String::new(), 0.0));
 
 /// The receiving notice's line and progress (the Windows notch draws them).
 #[cfg_attr(not(win), allow(dead_code))]
-pub fn status() -> (String, f32) { STATUS.lock().map(|s| s.clone()).unwrap_or_default() }
+pub fn status() -> (String, f32) { if crate::peer::active() { return crate::peer::status(); } STATUS.lock().map(|s| s.clone()).unwrap_or_default() }
 /// A transfer is under way (its progress notice is still worth showing).
-pub fn active() -> bool { SESSION.lock().is_ok_and(|s| s.is_some()) }
+pub fn active() -> bool { crate::peer::active() || SESSION.lock().is_ok_and(|s| s.is_some()) }
 /// Accept (true) or Deny on the notice of request `id`.
 pub fn decide(id: &str, accept: bool) {
+    crate::peer::decide(id, accept);
     if let Ok(mut a) = ASKING.lock() { if a.as_ref().is_some_and(|(i, _)| i == id) { if let Some((_, tx)) = a.take() { let _ = tx.send(accept); } } }
 }
 #[tauri::command]
@@ -46,23 +47,34 @@ fn token() -> String {
 }
 /// A file name a sender gave, safe to use in Downloads (pure; tested): the last part of any path, no characters
 /// Windows or macOS refuse, no leading dots (hidden or relative), at most 180 characters.
-fn safe_name(raw: &str) -> String {
+/// Characters that turn the text around: "photo\u{202e}gpj.exe" reads as "photoexe.jpg".
+pub(crate) fn turns_text(c: char) -> bool { matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') }
+/// Marks a received file as from outside, as a browser does, so Windows warns before running it. Best effort: a drive
+/// without alternate streams (FAT, exFAT) cannot hold the mark.
+// shortcut: Windows only; macOS wants the com.apple.quarantine attribute, add it with the Mac check.
+pub(crate) fn mark_from_outside(path: &Path) {
+    if !cfg!(win) { return; }
+    let mut mark = path.as_os_str().to_owned();
+    mark.push(":Zone.Identifier");
+    let _ = std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
+}
+pub(crate) fn safe_name(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
-    let clean: String = base.chars().filter(|c| !c.is_control() && !"<>:\"/\\|?*".contains(*c)).collect();
+    let clean: String = base.chars().filter(|c| !c.is_control() && !turns_text(*c) && !"<>:\"/\\|?*".contains(*c)).collect();
     let clean = clean.trim().trim_start_matches('.').trim_end_matches(['.', ' ']).chars().take(180).collect::<String>();
     let stem = clean.split('.').next().unwrap_or("").to_ascii_uppercase();
     let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit());
     if clean.is_empty() || reserved { format!("file{}", if clean.is_empty() { String::new() } else { format!("-{clean}") }) } else { clean }
 }
 /// Where a file is written while it comes in (renamed to `p` once complete).
-fn part_of(p: &Path) -> PathBuf { PathBuf::from(format!("{}.part", p.display())) }
+pub(crate) fn part_of(p: &Path) -> PathBuf { PathBuf::from(format!("{}.part", p.display())) }
 /// `name` in `dir`, or "name (2).ext"... when that is taken.
-fn unique(dir: &Path, name: &str) -> PathBuf {
+pub(crate) fn unique(dir: &Path, name: &str) -> PathBuf {
     let (stem, ext) = match name.rsplit_once('.') { Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")), _ => (name.to_string(), String::new()) };
     (1..10_000).map(|i| dir.join(if i == 1 { name.to_string() } else { format!("{stem} ({i}){ext}") })).find(|p| !p.exists() && !part_of(p).exists())
         .unwrap_or_else(|| dir.join(format!("{stem} {}{ext}", token())))
 }
-fn size_text(b: u64) -> String { if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else if b >= 1 << 20 { format!("{:.1} MB", b as f64 / (1u64 << 20) as f64) } else { format!("{} KB", b.div_ceil(1024)) } }
+pub(crate) fn size_text(b: u64) -> String { if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else if b >= 1 << 20 { format!("{:.1} MB", b as f64 / (1u64 << 20) as f64) } else { format!("{} KB", b.div_ceil(1024)) } }
 fn files_text(n: usize) -> String { if n == 1 { "1 file".into() } else { format!("{n} files") } }
 
 /// Sora as LocalSend sees it.
@@ -315,6 +327,7 @@ fn upload<S: Read + Write>(app: &AppHandle, r: &mut BufReader<S>, req: &Request)
         finish(app, &sid, true);
         return false;
     }
+    mark_from_outside(&path);
     let all = SESSION.lock().ok().and_then(|mut s| { let s = s.as_mut().filter(|s| s.id == sid)?; if let Some(f) = s.files.get_mut(&fid) { f.done = true; } Some(s.files.values().all(|f| f.done)) }).unwrap_or(false);
     respond(r.get_mut(), "200 OK", None);
     progress(app, &sid);
@@ -363,6 +376,9 @@ mod tests {
         assert_eq!(safe_name("..."), "file");
         assert_eq!(safe_name("CON.txt"), "file-CON.txt");
         assert_eq!(safe_name("name. "), "name");
+        // Characters that turn the text around cannot disguise a program as a picture.
+        assert_eq!(safe_name("photo\u{202e}gpj.exe"), "photogpj.exe");
+        assert_eq!(safe_name("a\u{2067}\u{200f}\u{061c}b.txt"), "ab.txt");
         assert!(safe_name(&"x".repeat(400)).len() <= 180);
     }
     #[test]

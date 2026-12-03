@@ -627,6 +627,8 @@ pub fn camera_notch() -> bool { geom().is_some_and(|g| g.camera > 0.0) }
 pub fn receive_progress() {}
 pub fn notify(_kind: &str, _label: &str, _title: &str, _detail: &str, _target: &str, _picture: Option<crate::draw::Picture>) -> Option<Receiver<()>> { None }
 pub fn capsule_rect() -> Option<(i32, i32, i32, i32)> { None }
+/// Game Mode is Windows only.
+pub fn game_quiet(_: bool) {}
 /// The notch's centre x and bottom y on screen (physical px), for reminders that hang under it.
 pub fn notch_geometry() -> Option<(i32, i32)> {
     let g = geom()?;
@@ -685,6 +687,10 @@ pub fn start(app: &tauri::AppHandle) {
 /// The page has drawn: show it if the panel is already open.
 #[tauri::command]
 pub fn panel_ready() { note("page ready"); PAGE_READY.store(true, Ordering::SeqCst); show_page(); }
+/// No top bump on a Mac, so nothing asks.
+#[tauri::command]
+pub fn panel_open() -> bool { false }
+/// Escape or a collapse inside the page.
 #[tauri::command]
 pub fn panel_close() { collapse(); }
 /// A view that needs more room (a Home menu, an agent's question): the panel grows by `px` CSS px.

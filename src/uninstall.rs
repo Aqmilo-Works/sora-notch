@@ -49,10 +49,8 @@ fn data_dirs(tauri_dirs: Vec<PathBuf>, home: Option<&Path>, id: &str) -> Vec<Pat
 #[tauri::command]
 pub fn uninstall_sora(app: AppHandle) -> Result<(), String> {
     if kind() != "self" { return Err("Uninstall Sora from Settings > Apps.".into()); }
-    // The coding agents' hooks that call this Sora.
-    if let Ok(serde_json::Value::Object(hooks)) = serde_json::to_value(crate::agents::agent_hooks()) {
-        for (agent, on) in hooks { if on == true { let _ = crate::agents::agent_hooks_set(agent.replace('_', "-"), false); } }
-    }
+    // The coding agents' hooks that call Sora, also ones left over from an older copy.
+    for agent in crate::agents::hooked_agents() { let _ = crate::agents::agent_hooks_set(agent.into(), false); }
     crate::startup::stop_for_uninstall(&app);
     let p = app.path();
     let tauri_dirs = [p.app_data_dir(), p.app_local_data_dir(), p.app_cache_dir(), p.app_config_dir(), p.app_log_dir()].into_iter().flatten().collect();

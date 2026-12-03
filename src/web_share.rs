@@ -15,6 +15,12 @@ use tauri::{Emitter, Manager};
 use crate::{err, AppResult, SendQueue};
 #[path = "rtc_share.rs"]
 mod rtc;
+#[path = "pc_page.rs"]
+mod pc;
+/// A phone with nothing sent, fetched or touched (on its page or the PC's) this long is disconnected.
+const IDLE: Duration = Duration::from_secs(3 * 60);
+/// A file added on the PC's page for one phone. `ok`: None until the phone accepts or declines it.
+struct Extra { sid: String, path: PathBuf, name: String, size: u64, got: bool, ok: Option<bool> }
 
 /// How long the link lives without anybody using it. Entering, downloading and uploading keep it going.
 const LIFETIME: Duration = Duration::from_secs(30 * 60);
@@ -30,15 +36,16 @@ struct Entry { path: PathBuf, name: String, size: u64 }
 #[derive(Clone, Copy, PartialEq)]
 enum Verdict { Pending, Accepted, Declined }
 /// What the phone wants to send: nothing is accepted until it is approved on the PC.
-struct Offer { id: String, files: Vec<(String, u64)>, claimed: Vec<bool>, done: usize, bytes_done: u64, device: String, verdict: Verdict, at: Instant }
-struct State { wrong: u32, dead: bool, sessions: Vec<(String, String)>, upload: bool, offer: Option<Offer>, token: String, code: String, prev: String, started: Instant, code_at: Instant, got: Vec<bool> }
+struct Offer { sid: String, id: String, files: Vec<(String, u64)>, claimed: Vec<bool>, done: usize, bytes_done: u64, device: String, verdict: Verdict, at: Instant }
+struct State { wrong: u32, dead: bool, sessions: Vec<(String, String)>, upload: bool, offer: Option<Offer>, token: String, code: String, prev: String, started: Instant, code_at: Instant, closed: bool, extra: Vec<Extra>, active: std::collections::HashMap<String, Instant>, received: Vec<(String, String)>, temp: Option<PathBuf>, asks: std::collections::HashSet<String> }
 impl State {
-    fn new(upload: bool, files: usize) -> Self { Self { wrong: 0, dead: false, sessions: Vec::new(), upload, offer: None, token: b64(&random(24)), code: new_code(), prev: String::new(), started: Instant::now(), code_at: Instant::now(), got: vec![false; files] } }
+    fn new(upload: bool) -> Self { Self { wrong: 0, dead: false, sessions: Vec::new(), upload, offer: None, token: b64(&random(24)), code: new_code(), prev: String::new(), started: Instant::now(), code_at: Instant::now(), closed: false, extra: Vec::new(), active: Default::default(), received: Vec::new(), temp: None, asks: Default::default() } }
 }
 /// `link`: the QR opens the hosted page and connects over WebRTC (rtc_share.rs); None: the HTTPS page on this PC.
 struct Shared { code_every: Duration, origin: String, link: Option<rtc::Link>, host: String, files: Vec<Entry>, state: Mutex<State>, stop: AtomicBool, inbox: PathBuf, notify: Box<dyn Fn(&str, serde_json::Value) + Send + Sync> }
 impl Shared {
-    fn alive(&self) -> bool { !self.stop.load(Ordering::SeqCst) && self.state.lock().map_or(false, |s| !s.dead && s.started.elapsed() < LIFETIME) }
+    /// Once somebody is in, the share lasts until Disconnect; with nobody in it ends by itself after LIFETIME.
+    fn alive(&self) -> bool { !self.stop.load(Ordering::SeqCst) && self.state.lock().map_or(false, |s| !s.dead && (!s.sessions.is_empty() || s.started.elapsed() < LIFETIME)) }
     fn token(&self) -> String { self.state.lock().map(|s| s.token.clone()).unwrap_or_default() }
     /// The address (with its QR) and the code of the link that is valid now.
     fn info(&self) -> Option<ShareInfo> {
@@ -48,13 +55,13 @@ impl Shared {
         let modules = qr.to_colors().iter().map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' }).collect();
         // Trusted: a real name with a real certificate (share_cert.rs); otherwise the bare address and the browser warns.
         let trusted = self.link.is_some() || self.origin.trim_start_matches("https://").rsplit_once(':').map_or(false, |(h, _)| h.parse::<IpAddr>().is_err());
-        Some(ShareInfo { url, code: s.code.clone(), width: qr.width(), modules, seconds: self.code_every.saturating_sub(s.code_at.elapsed()).as_secs().max(1), trusted })
+        Some(ShareInfo { url, code: s.code.clone(), open: !s.closed, width: qr.width(), modules, seconds: self.code_every.saturating_sub(s.code_at.elapsed()).as_secs().max(1), trusted })
     }
-    /// One use only: when every file has been downloaded the link, the code and the phone's access are burned and new ones made.
+    /// "Not you?": the link, the code and everybody's access are replaced.
     fn rotate(&self) {
         if let Ok(mut s) = self.state.lock() {
             s.prev = std::mem::replace(&mut s.token, b64(&random(24)));
-            s.code = new_code(); s.code_at = Instant::now(); s.sessions.clear(); s.wrong = 0; s.offer = None; s.started = Instant::now(); s.got.iter_mut().for_each(|g| *g = false);
+            s.code = new_code(); s.code_at = Instant::now(); s.sessions.clear(); s.extra.clear(); s.active.clear(); s.received.clear(); s.closed = false; s.wrong = 0; s.offer = None; s.started = Instant::now();
         }
         self.say("rotated", serde_json::json!({ "info": self.info() }));
     }
@@ -63,16 +70,82 @@ impl Shared {
         if let Ok(mut s) = self.state.lock() { s.code = new_code(); s.wrong = 0; s.code_at = Instant::now(); }
         self.say("code", serde_json::json!({ "info": self.info() }));
     }
+    /// A code lets one device in, then the door closes; this opens it for one more, without disturbing who is in.
+    fn open_door(&self) { if let Ok(mut s) = self.state.lock() { s.closed = false; } self.rotate_code(); }
+    fn has(&self, sid: &str) -> bool { self.state.lock().is_ok_and(|s| s.sessions.iter().any(|d| d.0 == sid)) }
+    /// Something happened for this phone: its three minutes start over.
+    fn touch(&self, sid: &str) { if let Ok(mut s) = self.state.lock() { s.active.insert(sid.to_string(), Instant::now()); } }
+    /// Puts phones out (idle, or "Disconnect" on the PC's page), with what was waiting for them.
+    fn leave(&self, sids: &[String]) {
+        let withdrawn = {
+            let Ok(mut s) = self.state.lock() else { return };
+            s.sessions.retain(|d| !sids.contains(&d.0));
+            s.active.retain(|k, _| !sids.contains(k));
+            for e in s.extra.iter().filter(|e| sids.contains(&e.sid)) { let _ = std::fs::remove_file(&e.path); }
+            s.extra.retain(|e| !sids.contains(&e.sid));
+            let asked = s.offer.as_ref().is_some_and(|o| sids.contains(&o.sid) && o.verdict == Verdict::Pending);
+            if asked { s.offer = None; }
+            asked
+        };
+        if withdrawn { self.say("offer-closed", serde_json::json!({ "accepted": false })); }
+        self.say("connected", serde_json::json!({ "devices": self.devices() }));
+    }
+    fn drop_idle(&self) {
+        let idle: Vec<String> = self.state.lock().map_or_else(|_| Vec::new(), |s| s.sessions.iter().filter(|d| s.active.get(&d.0).is_some_and(|at| at.elapsed() >= IDLE)).map(|d| d.0.clone()).collect());
+        if !idle.is_empty() { self.leave(&idle); }
+    }
+    /// What one phone can fetch: the files picked in Send, then those added for it on the PC's page.
+    fn files_for(&self, sid: &str) -> Vec<(String, u64)> {
+        let mut all: Vec<(String, u64)> = self.files.iter().map(|f| (f.name.clone(), f.size)).collect();
+        if let Ok(s) = self.state.lock() { all.extend(s.extra.iter().filter(|e| e.sid == sid && e.ok == Some(true)).map(|e| (e.name.clone(), e.size))); }
+        all
+    }
+    /// The file at that place in `files_for`: never another phone's.
+    fn file_for(&self, sid: &str, i: usize) -> Option<(PathBuf, String)> {
+        if let Some(f) = self.files.get(i) { return Some((f.path.clone(), f.name.clone())); }
+        let s = self.state.lock().ok()?;
+        let e = s.extra.iter().filter(|e| e.sid == sid && e.ok == Some(true)).nth(i - self.files.len())?;
+        Some((e.path.clone(), e.name.clone()))
+    }
+    fn fetched(&self, sid: &str, i: usize) {
+        let Some(n) = i.checked_sub(self.files.len()) else { return };
+        if let Ok(mut s) = self.state.lock() { if let Some(e) = s.extra.iter_mut().filter(|e| e.sid == sid && e.ok == Some(true)).nth(n) { e.got = true; } }
+    }
+    /// What waits for this phone's Accept or Decline.
+    fn waiting(&self, sid: &str) -> Vec<(String, u64)> { self.state.lock().map_or_else(|_| Vec::new(), |s| s.extra.iter().filter(|e| e.sid == sid && e.ok.is_none()).map(|e| (e.name.clone(), e.size)).collect()) }
+    /// The phone's answer to the first `n` waiting files (the ones it was shown). Accepted files go to the end, so the
+    /// places of those it already has stay the same.
+    fn take(&self, sid: &str, n: usize, yes: bool) {
+        let Ok(mut s) = self.state.lock() else { return };
+        let (mut kept, mut answered, mut left) = (Vec::new(), Vec::new(), n);
+        for mut e in std::mem::take(&mut s.extra) {
+            if left > 0 && e.sid == sid && e.ok.is_none() {
+                left -= 1;
+                e.ok = Some(yes);
+                if !yes { let _ = std::fs::remove_file(&e.path); }
+                answered.push(e);
+            } else { kept.push(e); }
+        }
+        kept.append(&mut answered);
+        s.extra = kept;
+    }
+    /// Copies of what the PC's page added, for as long as this share lives.
+    fn temp(&self) -> Option<PathBuf> {
+        let mut s = self.state.lock().ok()?;
+        let folder = s.temp.get_or_insert_with(|| temp_root().join(b64(&random(9)))).clone();
+        std::fs::create_dir_all(&folder).ok()?;
+        Some(folder)
+    }
+    fn clear_temp(&self) { if let Some(folder) = self.state.lock().ok().and_then(|mut s| { s.extra.clear(); s.temp.take() }) { let _ = std::fs::remove_dir_all(folder); } }
     /// A stopped (replaced or disconnected) session says nothing more: its late events would close or overwrite the new one in the panel.
     fn say(&self, kind: &str, data: serde_json::Value) { if !self.stop.load(Ordering::SeqCst) { (self.notify)(kind, data); } }
     /// The phones and computers that have opened the page with the right code.
     fn devices(&self) -> Vec<String> { self.state.lock().map(|s| s.sessions.iter().map(|d| d.1.clone()).collect()).unwrap_or_default() }
-    /// The PC's answer to an offer. A refusal burns the link like any other use.
+    /// The PC's answer to an offer.
     fn decide(&self, accept: bool) {
         let ok = self.state.lock().map_or(false, |mut s| match s.offer.as_mut() { Some(o) if o.verdict == Verdict::Pending => { o.verdict = if accept { Verdict::Accepted } else { Verdict::Declined }; true } _ => false });
         if !ok { return; }
         self.say("offer-closed", serde_json::json!({ "accepted": accept }));
-        if !accept { self.rotate(); }
     }
     fn offer_view(&self) -> Option<OfferView> {
         let s = self.state.lock().ok()?;
@@ -81,6 +154,7 @@ impl Shared {
     }
 }
 static CURRENT: Mutex<Option<Arc<Shared>>> = Mutex::new(None);
+fn temp_root() -> PathBuf { std::env::temp_dir().join("sora-send") }
 
 fn random(n: usize) -> Vec<u8> { let mut b = vec![0u8; n]; let _ = SystemRandom::new().fill(&mut b); b }
 fn b64(b: &[u8]) -> String { base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b) }
@@ -130,7 +204,7 @@ pub(crate) fn percent_encode(s: &str) -> String {
 /// A file name that is safe to create on Windows: no folders, no reserved characters or device names, bounded.
 fn safe_name(raw: &str) -> String {
     let last = raw.rsplit(['/', '\\']).next().unwrap_or("");
-    let mut n: String = last.chars().filter(|c| !c.is_control() && !"<>:\"|?*".contains(*c)).collect();
+    let mut n: String = last.chars().filter(|c| !c.is_control() && !crate::lan_receive::turns_text(*c) && !"<>:\"|?*".contains(*c)).collect();
     n = n.trim_matches(|c: char| c == '.' || c == ' ').chars().take(120).collect();
     let stem = n.split('.').next().unwrap_or("").to_ascii_uppercase();
     let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit());
@@ -142,7 +216,7 @@ fn create_unique(dir: &Path, name: &str) -> std::io::Result<(File, PathBuf)> {
     let (stem, ext) = match name.rfind('.') { Some(i) if i > 0 => (&name[..i], &name[i..]), _ => (name, "") };
     for n in 1..1000 {
         let path = dir.join(if n == 1 { name.to_string() } else { format!("{stem} ({n}){ext}") });
-        match OpenOptions::new().write(true).create_new(true).open(&path) { Ok(f) => return Ok((f, path)), Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue, Err(e) => return Err(e) }
+        match OpenOptions::new().write(true).create_new(true).open(&path) { Ok(f) => { crate::lan_receive::mark_from_outside(&path); return Ok((f, path)) } Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue, Err(e) => return Err(e) }
     }
     Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "too many files with that name"))
 }
@@ -205,16 +279,17 @@ const ARROW: &str = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentCo
 const PLUS: &str = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg>";
 /// What the PC calls this phone, and a way to change it (the browser cannot tell an iPhone 15 Pro from a 13).
 const WHO: &str = "<p class=\"who\" id=\"who\">Showing as <b id=\"who-name\"></b><button id=\"who-edit\" type=\"button\">Rename</button></p><form class=\"who-form\" id=\"who-form\" hidden><input id=\"who-input\" maxlength=\"32\" autocomplete=\"off\" aria-label=\"Device name\"><button>Save</button></form>";
-fn list_page(sh: &Shared, token: &str, upload: bool) -> Vec<u8> {
-    let n = sh.files.len();
-    let total: u64 = sh.files.iter().map(|f| f.size).sum();
+fn list_page(sh: &Shared, token: &str, upload: bool, sid: &str) -> Vec<u8> {
+    let files = sh.files_for(sid);
+    let (n, added) = (files.len(), files.len() - sh.files.len());
+    let total: u64 = files.iter().map(|f| f.1).sum();
     let (title, sub) = if n == 0 { ("Send to this PC".to_string(), format!("From your phone to {}.", escape(&sh.host))) } else { (if n == 1 { "1 file".to_string() } else { format!("{n} files") }, format!("{} · from {}", size_text(total), escape(&sh.host))) };
     let mut rows = String::new();
-    for (i, f) in sh.files.iter().enumerate() {
-        rows.push_str(&format!("<a class=\"file\" href=\"/s/{token}/f/{i}\"><span class=\"name\"><b>{}</b><span>{}</span></span><span class=\"dot\">{ARROW}</span></a>", escape(&f.name), size_text(f.size)));
+    for (i, (name, size)) in files.iter().enumerate() {
+        rows.push_str(&format!("<a class=\"file\" href=\"/s/{token}/f/{i}\"><span class=\"name\"><b>{}</b><span>{}</span></span><span class=\"dot\">{ARROW}</span></a>", escape(name), size_text(*size)));
     }
     let (off, hint) = if upload { ("", "Photos or files") } else { (" off", "Turn on \"Phone can send files here\" in Sora") };
-    rows.push_str(&format!("<label class=\"file up{off}\" id=\"upload\"><span class=\"name\"><b>Send to this PC</b><span id=\"hint\">{hint}</span></span><span class=\"dot ghost\">{PLUS}</span><input id=\"pick\" type=\"file\" multiple{}></label><div class=\"xfer\" id=\"xfer\" data-state=\"wait\" hidden><div class=\"xtop\"><b id=\"xname\"></b><span id=\"xpct\"></span></div><div class=\"xtrack\"><i id=\"xbar\"></i></div><p id=\"xinfo\"></p></div>", if upload { "" } else { " disabled" }));
+    rows.push_str(&format!("<label class=\"file up{off}\" id=\"upload\" data-added=\"{added}\"><span class=\"name\"><b>Send to this PC</b><span id=\"hint\">{hint}</span></span><span class=\"dot ghost\">{PLUS}</span><input id=\"pick\" type=\"file\" multiple{}></label><div class=\"xfer\" id=\"xfer\" data-state=\"wait\" hidden><div class=\"xtop\"><b id=\"xname\"></b><span id=\"xpct\"></span></div><div class=\"xtrack\"><i id=\"xbar\"></i></div><p id=\"xinfo\"></p></div>", if upload { "" } else { " disabled" }));
     page(&format!("<div class=\"stage top\"><h1>{title}</h1><p class=\"sub\">{sub}</p>{WHO}<div class=\"rows\">{rows}</div></div>"), Some(token))
 }
 fn script() -> Vec<u8> {
@@ -244,8 +319,8 @@ $('#who-form').onsubmit=e=>{e.preventDefault();const n=$('#who-input').value.tri
 }
 const pick=$('#pick');
 if(pick){
-const row=$('#upload'),hint=$('#hint'),x=$('#xfer'),busy=()=>x.dataset.state==='wait'||x.dataset.state==='send';
-const poll=()=>{if(busy())return setTimeout(poll,2500);fetch('/s/'+t+'/s').then(r=>r.ok?r.json():Promise.reject()).then(j=>{row.classList.toggle('off',!j.upload);pick.disabled=!j.upload;hint.textContent=j.upload?'Photos or files':'Turn on "Phone can send files here" in Sora';setTimeout(poll,2500)}).catch(()=>{})};
+const row=$('#upload'),added=+row.dataset.added,hint=$('#hint'),x=$('#xfer'),busy=()=>x.dataset.state==='wait'||x.dataset.state==='send';
+const poll=()=>{if(busy())return setTimeout(poll,2500);fetch('/s/'+t+'/s').then(r=>{if(r.status===404||r.status===410)location.reload();return r.ok?r.json():Promise.reject()}).then(j=>{if((j.added||0)!==added)return location.reload();row.classList.toggle('off',!j.upload);pick.disabled=!j.upload;hint.textContent=j.upload?'Photos or files':'Turn on "Phone can send files here" in Sora';setTimeout(poll,2500)}).catch(()=>{})};
 setTimeout(poll,2500);
 const show=(state,name,pct,info)=>{x.hidden=false;x.dataset.state=state;$('#xname').textContent=name;$('#xpct').textContent=pct;$('#xbar').style.transform=(state==='send'||state==='done')?'scaleX('+((parseFloat(pct)||0)/100)+')':'';$('#xinfo').textContent=info};
 const fail=(name,why)=>show('fail',name,'',why);
@@ -270,7 +345,7 @@ show('done',label,'100%','Sent to the PC')}}"#.to_vec()
 }
 
 // ---------------------------------------------------------------- http
-struct Head { method: String, path: String, query: String, cookie: String, agent: String, length: Option<u64>, marked: bool }
+struct Head { method: String, path: String, query: String, host: String, cookie: String, agent: String, length: Option<u64>, marked: bool }
 fn read_head<R: BufRead>(r: &mut R) -> Option<Head> {
     let mut line = String::new();
     let mut total = 0;
@@ -279,13 +354,13 @@ fn read_head<R: BufRead>(r: &mut R) -> Option<Head> {
     let mut parts = line.split_whitespace();
     let (method, target) = (parts.next()?.to_string(), parts.next()?.to_string());
     let (path, query) = target.split_once('?').map_or((target.clone(), String::new()), |(p, q)| (p.to_string(), q.to_string()));
-    let mut head = Head { method, path, query, cookie: String::new(), agent: String::new(), length: None, marked: false };
+    let mut head = Head { method, path, query, host: String::new(), cookie: String::new(), agent: String::new(), length: None, marked: false };
     for _ in 0..64 {
         next(r, &mut line)?;
         let l = line.trim_end();
         if l.is_empty() { return Some(head); }
         let (k, v) = l.split_once(':')?;
-        match k.trim().to_ascii_lowercase().as_str() { "cookie" => head.cookie = v.trim().to_string(), "user-agent" => head.agent = v.trim().chars().take(300).collect(), "content-length" => head.length = v.trim().parse().ok(), "x-sora" => head.marked = true, _ => {} }
+        match k.trim().to_ascii_lowercase().as_str() { "host" => head.host = v.trim().to_string(), "cookie" => head.cookie = v.trim().to_string(), "user-agent" => head.agent = v.trim().chars().take(300).collect(), "content-length" => head.length = v.trim().parse().ok(), "x-sora" => head.marked = true, _ => {} }
     }
     None
 }
@@ -325,9 +400,9 @@ fn handle<S: Read + Write>(sh: &Shared, r: &mut BufReader<S>) {
     if !sh.alive() { return html(r.get_mut(), "410 Gone", stopped_page("Start it again in Sora.")); }
     let ok = authed(sh, &head.cookie);
     match (head.method.as_str(), rest.as_str()) {
-        ("GET", "") if ok => { let up = sh.state.lock().map_or(false, |s| s.upload); html(r.get_mut(), "200 OK", list_page(sh, &token, up)) }
+        ("GET", "") if ok => { let up = sh.state.lock().map_or(false, |s| s.upload); html(r.get_mut(), "200 OK", list_page(sh, &token, up, sid_of(&head.cookie).unwrap_or(""))) }
         ("GET", "") => html(r.get_mut(), "200 OK", unlock_page(&token, &sh.host, head.query == "e=1")),
-        ("GET", "s") if ok => { let up = sh.state.lock().map_or(false, |s| s.upload); let b = format!("{{\"upload\":{up}}}"); let _ = respond(r.get_mut(), "200 OK", "application/json", &[], b.len() as u64, b.as_bytes()); }
+        ("GET", "s") if ok => { let up = sh.state.lock().map_or(false, |s| s.upload); let sid = sid_of(&head.cookie).unwrap_or(""); let added = sh.files_for(sid).len() - sh.files.len(); let b = if added == 0 { format!("{{\"upload\":{up}}}") } else { format!("{{\"upload\":{up},\"added\":{added}}}") }; let _ = respond(r.get_mut(), "200 OK", "application/json", &[], b.len() as u64, b.as_bytes()); }
         ("GET", "a.js") => { let b = script(); let _ = respond(r.get_mut(), "200 OK", "text/javascript; charset=utf-8", &[], b.len() as u64, &b); }
         ("POST", "unlock") => {
             let n = head.length.unwrap_or(u64::MAX);
@@ -336,14 +411,20 @@ fn handle<S: Read + Write>(sh: &Shared, r: &mut BufReader<S>) {
             if r.read_exact(&mut body).is_err() { return; }
             let given = String::from_utf8_lossy(&body).strip_prefix("code=").unwrap_or("").to_string();
             let Ok(mut st) = sh.state.lock() else { return };
-            if same(&given, &st.code) {
+            // Closed (somebody got in with it): nobody else does, and a stranger's tries do not count towards ending the share.
+            if st.closed {
+                drop(st);
+                let _ = respond(r.get_mut(), "303 See Other", "text/plain", &[("Location", format!("{prefix}?e=1"))], 0, b"");
+            } else if same(&given, &st.code) {
+                st.closed = true;
                 let sid = b64(&random(24));
                 let device = unique_name(device_name(&head.agent), &st.sessions);
                 st.sessions.push((sid.clone(), device)); if st.sessions.len() > MAX_SESSIONS { st.sessions.remove(0); }
                 st.started = Instant::now();
+                st.active.insert(sid.clone(), Instant::now());
                 drop(st); sh.say("connected", serde_json::json!({ "devices": sh.devices() }));
                 sh.rotate_code();
-                let _ = respond(r.get_mut(), "303 See Other", "text/plain", &[("Location", prefix.clone()), ("Set-Cookie", format!("sid={sid}; Path={prefix}; Secure; HttpOnly; SameSite=Strict; Max-Age=900"))], 0, b"");
+                let _ = respond(r.get_mut(), "303 See Other", "text/plain", &[("Location", prefix.clone()), ("Set-Cookie", format!("sid={sid}; Path={prefix}; Secure; HttpOnly; SameSite=Strict"))], 0, b"");
             } else {
                 st.wrong += 1;
                 let locked = st.wrong >= MAX_WRONG;
@@ -355,24 +436,23 @@ fn handle<S: Read + Write>(sh: &Shared, r: &mut BufReader<S>) {
         }
         ("GET", p) if p.starts_with("f/") => {
             if !ok { return simple(r.get_mut(), "403 Forbidden"); }
-            let Some((idx, entry)) = p[2..].parse::<usize>().ok().and_then(|i| sh.files.get(i).map(|e| (i, e))) else { return simple(r.get_mut(), "404 Not Found") };
-            let Ok(mut file) = File::open(&entry.path) else { return simple(r.get_mut(), "404 Not Found") };
+            let sid = sid_of(&head.cookie).unwrap_or("").to_string();
+            let Some((idx, (path, name))) = p[2..].parse::<usize>().ok().and_then(|i| sh.file_for(&sid, i).map(|f| (i, f))) else { return simple(r.get_mut(), "404 Not Found") };
+            sh.touch(&sid);
+            let Ok(mut file) = File::open(&path) else { return simple(r.get_mut(), "404 Not Found") };
             let Ok(len) = file.metadata().map(|m| if m.is_file() { m.len() } else { 0 }) else { return };
-            let ascii: String = entry.name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
+            let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
             let w = r.get_mut();
-            if respond(w, "200 OK", "application/octet-stream", &[("Content-Disposition", format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", percent_encode(&entry.name)))], len, b"").is_err() { return; }
+            if respond(w, "200 OK", "application/octet-stream", &[("Content-Disposition", format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", percent_encode(&name)))], len, b"").is_err() { return; }
             let (mut buf, mut sent) = (vec![0u8; 64 * 1024], 0u64);
             while sent < len && sh.alive() {
                 let Ok(n) = file.read(&mut buf) else { break };
                 if n == 0 || w.write_all(&buf[..n.min((len - sent) as usize)]).is_err() { break; }
                 sent += n as u64;
+                sh.touch(&sid);
             }
             let _ = w.flush();
-            if sent >= len {
-                sh.say("downloaded", serde_json::json!({ "name": entry.name }));
-                let all = sh.state.lock().map_or(false, |mut s| { if let Some(g) = s.got.get_mut(idx) { *g = true; } !s.got.is_empty() && s.got.iter().all(|g| *g) });
-                if all { sh.rotate(); }
-            }
+            if sent >= len { sh.fetched(&sid, idx); sh.say("downloaded", serde_json::json!({ "name": name })); }
         }
         ("POST", "name") => {
             if !ok || !head.marked { return simple(r.get_mut(), "403 Forbidden"); }
@@ -382,6 +462,7 @@ fn handle<S: Read + Write>(sh: &Shared, r: &mut BufReader<S>) {
             if r.read_exact(&mut body).is_err() { return; }
             let name = serde_json::from_slice::<serde_json::Value>(&body).ok().and_then(|v| clean_device_name(v.get("name")?.as_str()?));
             let (Some(name), Some(sid)) = (name, sid_of(&head.cookie)) else { return simple(r.get_mut(), "400 Bad Request") };
+            sh.touch(sid);
             if let Ok(mut st) = sh.state.lock() {
                 if let Some(i) = st.sessions.iter().position(|(k, _)| same(k, sid)) {
                     let others: Vec<(String, String)> = st.sessions.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, d)| d.clone()).collect();
@@ -402,8 +483,10 @@ fn handle<S: Read + Write>(sh: &Shared, r: &mut BufReader<S>) {
             let Some(files) = list.filter(|l| (1..=MAX_UPLOADS as usize).contains(&l.len()) && l.iter().all(|f| (1..=MAX_UPLOAD).contains(&f.1))) else { return simple(r.get_mut(), "400 Bad Request") };
             let id = b64(&random(9));
             let device = device_of(sh, &head.cookie);
+            let sid = sid_of(&head.cookie).unwrap_or("").to_string();
+            sh.touch(&sid);
             let view = OfferView { count: files.len(), total: files.iter().map(|f| f.1).sum(), names: files.iter().take(3).map(|f| f.0.clone()).collect(), device: device.clone() };
-            if let Ok(mut st) = sh.state.lock() { st.offer = Some(Offer { id: id.clone(), claimed: vec![false; files.len()], files, done: 0, bytes_done: 0, device, verdict: Verdict::Pending, at: Instant::now() }); }
+            if let Ok(mut st) = sh.state.lock() { st.offer = Some(Offer { sid, id: id.clone(), claimed: vec![false; files.len()], files, done: 0, bytes_done: 0, device, verdict: Verdict::Pending, at: Instant::now() }); }
             sh.say("offer", serde_json::json!({ "offer": view }));
             let b = format!("{{\"id\":\"{id}\"}}");
             let _ = respond(r.get_mut(), "200 OK", "application/json", &[], b.len() as u64, b.as_bytes());
@@ -437,15 +520,17 @@ fn handle<S: Read + Write>(sh: &Shared, r: &mut BufReader<S>) {
                 let n = match src.read(&mut buf) { Ok(0) | Err(_) => break, Ok(n) => n };
                 if file.write_all(&buf[..n]).is_err() { break; }
                 copied += n as u64;
+                sh.touch(sid_of(&head.cookie).unwrap_or(""));
                 if last.elapsed() >= Duration::from_millis(150) { last = Instant::now(); sh.say("progress", serde_json::json!({ "done": before + copied, "total": total, "name": name })); }
             }
             drop(file);
             if copied != len || !sh.alive() { let _ = std::fs::remove_file(&path); release(); return simple(r.get_mut(), "400 Bad Request"); }
             let finished = sh.state.lock().map_or(false, |mut s| s.offer.as_mut().map_or(false, |o| { o.done += 1; o.bytes_done += len; o.done == o.files.len() }));
+            if let Ok(mut s) = sh.state.lock() { let entry = (sid_of(&head.cookie).unwrap_or("").to_string(), path.file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned())); s.received.push(entry); }
             sh.say("progress", serde_json::json!({ "done": before + len, "total": total, "name": name }));
             sh.say("uploaded", serde_json::json!({ "name": path.file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned()) }));
             let _ = respond(r.get_mut(), "201 Created", "text/plain", &[], 0, b"");
-            if finished { sh.rotate(); }
+            if finished { sh.say("received", serde_json::json!({})); }
         }
         _ => simple(r.get_mut(), "404 Not Found"),
     }
@@ -455,6 +540,7 @@ fn serve(listener: TcpListener, config: Arc<ServerConfig>, sh: Arc<Shared>) {
     let active = Arc::new(AtomicUsize::new(0));
     while sh.alive() {
         if sh.state.lock().map_or(false, |s| s.code_at.elapsed() >= sh.code_every) { sh.rotate_code(); }
+        sh.drop_idle();
         match listener.accept() {
             Ok((tcp, _)) => {
                 if active.load(Ordering::SeqCst) >= MAX_CONNECTIONS { continue; }
@@ -476,6 +562,7 @@ fn serve(listener: TcpListener, config: Arc<ServerConfig>, sh: Arc<Shared>) {
         }
     }
     // Ended on its own (time out, too many wrong codes): tell the panel. Stopped from outside (Disconnect, a new link): stay quiet.
+    sh.clear_temp();
     if !sh.stop.swap(true, Ordering::SeqCst) { (sh.notify)("ended", serde_json::json!({})); }
 }
 fn config_from(chain: Vec<CertificateDer<'static>>, key: PrivateKeyDer<'static>) -> AppResult<Arc<ServerConfig>> {
@@ -495,16 +582,17 @@ fn lan_ip() -> Option<IpAddr> {
 
 // ---------------------------------------------------------------- commands
 #[derive(Serialize)]
-pub struct ShareInfo { url: String, code: String, width: usize, modules: String, seconds: u64, trusted: bool }
-fn stop_current() { if let Ok(mut c) = CURRENT.lock() { if let Some(s) = c.take() { s.stop.store(true, Ordering::SeqCst); } } }
+pub struct ShareInfo { url: String, code: String, open: bool, width: usize, modules: String, seconds: u64, trusted: bool }
+fn stop_current() { if let Ok(mut c) = CURRENT.lock() { if let Some(s) = c.take() { s.stop.store(true, Ordering::SeqCst); s.clear_temp(); } } let _ = std::fs::remove_dir_all(temp_root()); }
 /// Starts (or restarts) the page for the files picked in Send. A phone may offer files back; they land in Downloads\Sora Received once the PC accepts.
 #[tauri::command]
 pub async fn web_share_start(app: tauri::AppHandle, paths: Vec<String>) -> AppResult<ShareInfo> {
     let queued = app.state::<SendQueue>().0.lock().map_err(err)?.clone();
-    let files: Vec<Entry> = paths.iter().filter_map(|p| queued.iter().find(|f| &f.path == p)).filter_map(|f| {
-        let path = PathBuf::from(&f.path);
-        path.is_file().then(|| Entry { name: safe_name(&f.name), size: std::fs::metadata(&path).map_or(f.size, |m| m.len()), path })
-    }).collect();
+    let chosen: Vec<String> = paths.iter().filter(|p| queued.iter().any(|f| &f.path == *p) && std::path::Path::new(p).exists()).cloned().collect();
+    // A folder is opened up: the phone's browser takes its files one by one.
+    let files: Vec<Entry> = if chosen.is_empty() { Vec::new() } else {
+        crate::folders::expand(&chosen)?.into_iter().map(|p| Entry { name: safe_name(&p.name), size: p.size, path: p.path }).collect()
+    };
     // No files is fine: the page then only receives (phone to PC).
     let ip = lan_ip().ok_or("Connect to Wi-Fi or Ethernet first.")?;
     let handle = app.clone();
@@ -515,8 +603,7 @@ pub async fn web_share_start(app: tauri::AppHandle, paths: Vec<String>) -> AppRe
     if let Some(page) = crate::share_cert::page() {
         let (setup, link) = rtc::setup(ip, &page)?;
         stop_current();
-        let count = files.len();
-        let sh = Arc::new(Shared { code_every: CODE_EVERY, origin: String::new(), link: Some(link), host, files, state: Mutex::new(State::new(true, count)), stop: AtomicBool::new(false), inbox, notify });
+        let sh = Arc::new(Shared { code_every: CODE_EVERY, origin: String::new(), link: Some(link), host, files, state: Mutex::new(State::new(true)), stop: AtomicBool::new(false), inbox, notify });
         let info = sh.info().ok_or("Could not make the QR code.")?;
         *CURRENT.lock().map_err(err)? = Some(sh.clone());
         std::thread::spawn(move || rtc::serve(setup, sh));
@@ -528,8 +615,7 @@ pub async fn web_share_start(app: tauri::AppHandle, paths: Vec<String>) -> AppRe
     stop_current();
     let listener = TcpListener::bind((ip, 0)).map_err(err)?;
     let port = listener.local_addr().map_err(err)?.port();
-    let count = files.len();
-    let sh = Arc::new(Shared { code_every: CODE_EVERY, origin: format!("https://{host_name}:{port}"), link: None, host, files, state: Mutex::new(State::new(true, count)), stop: AtomicBool::new(false), inbox, notify });
+    let sh = Arc::new(Shared { code_every: CODE_EVERY, origin: format!("https://{host_name}:{port}"), link: None, host, files, state: Mutex::new(State::new(true)), stop: AtomicBool::new(false), inbox, notify });
     let info = sh.info().ok_or("Could not make the QR code.")?;
     *CURRENT.lock().map_err(err)? = Some(sh.clone());
     let config = match trusted { Some(t) => config_from(t.chain, t.key)?, None => tls_config(ip)? };
@@ -540,6 +626,9 @@ pub async fn web_share_start(app: tauri::AppHandle, paths: Vec<String>) -> AppRe
 /// "Not you?": a new QR code and code, and everybody who was connected is out.
 #[tauri::command]
 pub fn web_share_reset() { if let Ok(c) = CURRENT.lock() { if let Some(s) = c.as_ref() { s.rotate(); } } }
+/// The refresh button beside the title: a new code that lets one more device in.
+#[tauri::command]
+pub fn web_share_add() { if let Ok(c) = CURRENT.lock() { if let Some(s) = c.as_ref() { s.open_door(); } } }
 #[tauri::command]
 pub fn web_share_stop() { stop_current() }
 /// Warm-up when QR Code is picked in Send: the trusted name is looked up now, so the arrow shows the QR at once.
@@ -556,6 +645,14 @@ pub fn web_share_state() -> Option<ShareState> {
     if !sh.alive() { return None; }
     let (info, offer, devices) = (sh.info()?, sh.offer_view(), sh.devices());
     Some(ShareState { info, devices, offer })
+}
+/// A name under Connected was pressed: this PC's page for that phone opens in the browser.
+#[tauri::command]
+pub fn web_share_open(device: String) -> AppResult<()> {
+    let share = CURRENT.lock().map_err(err)?.clone().filter(|s| s.alive()).ok_or("Start the QR Code share first.")?;
+    let sid = share.state.lock().map_err(err)?.sessions.iter().find(|d| d.1 == device).map(|d| d.0.clone()).ok_or("That device is no longer connected.")?;
+    share.touch(&sid);
+    crate::platform::open_path(&pc::open(&share, &sid)?)
 }
 /// Accept or decline what the phone offered to send.
 #[tauri::command]
@@ -586,31 +683,31 @@ mod tests {
         let head = String::from_utf8_lossy(&raw[..at]).into_owned();
         (head.lines().next().unwrap_or("").to_string(), head, raw[at..].to_vec())
     }
+    /// A refusal of a request with a body may be cut off before it is read (the server will not take the body): asks again.
+    fn answered(port: u16, request: &str, body: &[u8]) -> String { (0..8).map(|_| ask(port, request, body).0).find(|s| !s.is_empty()).unwrap_or_default() }
     fn start(upload: bool, dir: &Path) -> (u16, Arc<Shared>) {
         let file = dir.join("secret-plan.txt");
         std::fs::write(&file, b"the quick brown fox").unwrap();
         let sh = Arc::new(Shared { code_every: Duration::from_secs(3600), origin: "https://127.0.0.1".into(), link: None, host: "TEST-PC".into(), files: vec![Entry { path: file, name: "secret-plan.txt".into(), size: 19 }],
-            state: Mutex::new({ let mut s = State::new(upload, 1); s.code = "123456".into(); s }), stop: AtomicBool::new(false), inbox: dir.join("in"), notify: Box::new(|_, _| {}) });
+            state: Mutex::new({ let mut s = State::new(upload); s.code = "123456".into(); s }), stop: AtomicBool::new(false), inbox: dir.join("in"), notify: Box::new(|_, _| {}) });
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let (config, shared) = (tls_config("127.0.0.1".parse().unwrap()).unwrap(), sh.clone());
         std::thread::spawn(move || serve(listener, config, shared));
         (port, sh)
     }
-    /// The link is replaced just after the response goes out: wait (up to 2 s) until it has been.
-    fn settle(sh: &Shared, old: &str) { for _ in 0..40 { if sh.token() != old { return; } std::thread::sleep(Duration::from_millis(50)); } }
     fn cookie_of(head: &str) -> String { head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string() }
     #[test]
     fn a_replaced_session_stays_quiet_and_says_if_it_is_trusted() {
         let heard = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = heard.clone();
-        let sh = Shared { code_every: Duration::from_secs(3600), origin: "https://192.168.1.5:5000".into(), link: None, host: "T".into(), files: vec![], state: Mutex::new(State::new(true, 0)), stop: AtomicBool::new(false), inbox: PathBuf::new(), notify: Box::new(move |k, _| log.lock().unwrap().push(k.into())) };
+        let sh = Shared { code_every: Duration::from_secs(3600), origin: "https://192.168.1.5:5000".into(), link: None, host: "T".into(), files: vec![], state: Mutex::new(State::new(true)), stop: AtomicBool::new(false), inbox: PathBuf::new(), notify: Box::new(move |k, _| log.lock().unwrap().push(k.into())) };
         assert!(!sh.info().unwrap().trusted, "a bare address is not trusted");
         sh.rotate_code();
         sh.stop.store(true, Ordering::SeqCst);
         sh.rotate();
         assert_eq!(*heard.lock().unwrap(), ["code"], "nothing after it was stopped: its late events would close the new link in the panel");
-        let named = Shared { origin: "https://abc.share.soranotch.com:5000".into(), notify: Box::new(|_, _| {}), stop: AtomicBool::new(false), state: Mutex::new(State::new(true, 0)), files: vec![], ..sh };
+        let named = Shared { origin: "https://abc.share.soranotch.com:5000".into(), notify: Box::new(|_, _| {}), stop: AtomicBool::new(false), state: Mutex::new(State::new(true)), files: vec![], ..sh };
         assert!(named.info().unwrap().trusted);
     }
     #[test]
@@ -654,8 +751,8 @@ Cookie: {cookie}
 
 "), b"").2).into_owned();
         assert!(page.contains("id=\"upload\"") && page.contains("secret-plan"), "files and the upload row");
-        let empty = Shared { code_every: Duration::from_secs(3600), origin: "https://127.0.0.1".into(), link: None, host: "TEST-PC".into(), files: vec![], state: Mutex::new(State::new(true, 0)), stop: AtomicBool::new(false), inbox: dir.path().join("in"), notify: Box::new(|_, _| {}) };
-        let html = String::from_utf8_lossy(&list_page(&empty, "t", true)).into_owned();
+        let empty = Shared { code_every: Duration::from_secs(3600), origin: "https://127.0.0.1".into(), link: None, host: "TEST-PC".into(), files: vec![], state: Mutex::new(State::new(true)), stop: AtomicBool::new(false), inbox: dir.path().join("in"), notify: Box::new(|_, _| {}) };
+        let html = String::from_utf8_lossy(&list_page(&empty, "t", true, "")).into_owned();
         assert!(html.contains("Send to this PC") && html.contains("id=\"upload\"") && !html.contains("class=\"file\" href"), "no download rows, upload row only");
     }
     #[test]
@@ -678,7 +775,7 @@ X-Sora: 1
 Content-Length: {}
 
 ", body.len());
-        assert!(ask(port, &offer, body.as_bytes()).0.contains("403") && !dir.path().join("in").exists(), "no offers while the PC does not allow uploads");
+        assert!(answered(port, &offer, body.as_bytes()).contains("403") && !dir.path().join("in").exists(), "no offers while the PC does not allow uploads");
         let state = format!("GET /s/{t}/s HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n");
         let (_, _, off) = ask(port, &state, b"");
         assert_eq!(off, b"{\"upload\":false}", "the page learns that the PC has not allowed uploads yet");
@@ -686,15 +783,14 @@ Content-Length: {}
         assert!(ask(port, &format!("GET /s/{t}/s HTTP/1.1\r\nHost: x\r\n\r\n"), b"").0.contains("404"), "the state is only for the unlocked phone");
         sh.state.lock().unwrap().upload = true;
         assert_eq!(ask(port, &state, b"").2, b"{\"upload\":true}");
-        // The download comes last: it uses the link up.
         let (status, head, file) = ask(port, &format!("GET /s/{t}/f/0 HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"");
         assert!(status.contains("200") && head.contains("attachment") && file == b"the quick brown fox");
-        settle(&sh, &t);
-        assert_ne!(sh.token(), t, "the link is replaced once the only file is downloaded");
+        assert_eq!(ask(port, &format!("GET /s/{t}/f/0 HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"").2, b"the quick brown fox", "the same file again");
+        assert_eq!(sh.token(), t, "the link stays after the only file was downloaded");
         sh.stop.store(true, Ordering::SeqCst);
     }
     #[test]
-    fn a_phone_upload_needs_the_pc_to_accept_and_then_burns_the_link() {
+    fn a_phone_upload_needs_the_pc_to_accept_and_the_phone_stays_in() {
         let dir = tempfile::tempdir().unwrap();
         let (port, sh) = start(true, dir.path());
         let t = sh.token();
@@ -709,25 +805,29 @@ Content-Length: {}
         let status_of = || String::from_utf8_lossy(&ask(port, &format!("GET /s/{t}/offer/{id} HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"").2).into_owned();
         assert!(status_of().contains("pending"));
         // (A refused upload may be cut off before its answer is read: the server stops listening to a body it will not take.)
-        assert!((0..4).any(|_| put("a.txt", b"hi", &id).contains("403")) && !dir.path().join("in").exists(), "nothing is written before the PC accepts");
-        assert!(ask(port, &offer, body.as_bytes()).0.contains("403"), "one question at a time");
+        // The first answer that arrives has to be the refusal.
+        let refused = |name: &str, data: &[u8], o: &str| (0..8).map(|_| put(name, data, o)).find(|s| !s.is_empty()).is_some_and(|s| s.contains("403"));
+        assert!(refused("a.txt", b"hi", &id) && !dir.path().join("in").exists(), "nothing is written before the PC accepts");
+        assert!(answered(port, &offer, body.as_bytes()).contains("403"), "one question at a time");
         sh.decide(true);
         assert!(status_of().contains("accepted"));
-        assert!(put("a.txt", b"hi", "wrong").contains("403"), "only with the offer's own id");
-        assert!(put("c.txt", b"hi", &id).contains("403"), "only the files that were announced");
-        assert!(put("a.txt", b"hello", &id).contains("403"), "only with the announced size");
+        assert!(refused("a.txt", b"hi", "wrong"), "only with the offer's own id");
+        assert!(refused("c.txt", b"hi", &id), "only the files that were announced");
+        assert!(refused("a.txt", b"hello", &id), "only with the announced size");
         assert!(put("a.txt", b"hi", &id).contains("201") && std::fs::read(dir.path().join("in").join("a.txt")).unwrap() == b"hi");
-        assert!(put("a.txt", b"hi", &id).contains("403"), "each announced file once");
+        // Marked as from outside, like a browser download: Windows warns before running it.
+        #[cfg(win)]
+        assert!(std::fs::read_to_string(dir.path().join("in").join("a.txt:Zone.Identifier")).is_ok_and(|m| m.contains("ZoneId=3")));
+        assert!(refused("a.txt", b"hi", &id), "each announced file once");
         assert_eq!(sh.token(), t, "the link lives until the last announced file is in");
         assert!(put("b.txt", b"abc", &id).contains("201"));
-        settle(&sh, &t);
-        assert_ne!(sh.token(), t, "the link and the code are replaced after the upload");
-        let (status, ..) = ask(port, &format!("GET /s/{t} HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"");
-        assert!(status.contains("410"));
+        assert_eq!(sh.token(), t, "the link stays after the upload");
+        let (status, ..) = ask(port, &offer, body.as_bytes());
+        assert!(status.contains("200"), "and the same phone can offer more: {status}");
         sh.stop.store(true, Ordering::SeqCst);
     }
     #[test]
-    fn declining_burns_the_link_too() {
+    fn declining_keeps_the_phone_in() {
         let dir = tempfile::tempdir().unwrap();
         let (port, sh) = start(true, dir.path());
         let t = sh.token();
@@ -737,7 +837,8 @@ Content-Length: {}
         ask(port, &format!("POST /s/{t}/offer HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\nX-Sora: 1\r\nContent-Length: {}\r\n\r\n", body.len()), body.as_bytes());
         assert!(sh.offer_view().is_some_and(|o| o.count == 1 && o.total == 2));
         sh.decide(false);
-        assert_ne!(sh.token(), t);
+        assert_eq!(sh.token(), t);
+        assert_eq!(sh.devices().len(), 1);
         assert!(!dir.path().join("in").exists());
         sh.stop.store(true, Ordering::SeqCst);
     }
@@ -754,6 +855,11 @@ Content-Length: {}
         let (_, refused, _) = unlock("123456", "Mozilla/5.0 (Linux; Android 14; Pixel 8)");
         assert!(refused.contains("?e=1") && !refused.contains("Set-Cookie"), "the old code no longer opens it");
         assert!(sh.devices() == vec!["iPhone".to_string()], "only the first person is in so far");
+        for _ in 0..8 { assert!(unlock(&fresh, "Mozilla/5.0 (Linux; Android 14; Pixel 8)").1.contains("?e=1"), "one device per code: even the new code stays shut"); }
+        assert!(sh.alive() && !sh.info().unwrap().open, "and tries at a shut door do not end the share");
+        sh.open_door();
+        assert!(sh.info().unwrap().open);
+        let fresh = sh.state.lock().unwrap().code.clone();
         let (status, ..) = unlock(&fresh, "Mozilla/5.0 (Linux; Android 14; Pixel 8)");
         assert!(status.contains("303"));
         assert_eq!(sh.devices(), vec!["iPhone".to_string(), "Pixel 8".to_string()], "both stay connected");
@@ -767,7 +873,7 @@ Content-Length: {}
         let (port, sh) = start(true, dir.path());
         let _ = port;
         let first = sh.state.lock().unwrap().code.clone();
-        let sh2 = Arc::new(Shared { code_every: Duration::from_millis(250), origin: "https://127.0.0.1".into(), link: None, host: "T".into(), files: vec![], state: Mutex::new(State::new(true, 0)), stop: AtomicBool::new(false), inbox: dir.path().join("in"), notify: Box::new(|_, _| {}) });
+        let sh2 = Arc::new(Shared { code_every: Duration::from_millis(250), origin: "https://127.0.0.1".into(), link: None, host: "T".into(), files: vec![], state: Mutex::new(State::new(true)), stop: AtomicBool::new(false), inbox: dir.path().join("in"), notify: Box::new(|_, _| {}) });
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let (config, shared) = (tls_config("127.0.0.1".parse().unwrap()).unwrap(), sh2.clone());
         std::thread::spawn(move || serve(listener, config, shared));
@@ -789,32 +895,94 @@ Content-Length: {}
         let cookie = cookie_of(&head);
         assert_eq!(sh.devices(), vec!["iPhone".to_string()], "first the browser's own guess");
         let body = br#"{"name":"iPhone 15 Pro"}"#;
-        let post = |cookie: &str, marked: bool| ask(port, &format!("POST /s/{t}/name HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n{}Content-Length: {}\r\n\r\n", if marked { "X-Sora: 1\r\n" } else { "" }, body.len()), body).0;
+        let post = |cookie: &str, marked: bool| answered(port, &format!("POST /s/{t}/name HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n{}Content-Length: {}\r\n\r\n", if marked { "X-Sora: 1\r\n" } else { "" }, body.len()), body);
         assert!(post(&cookie, false).contains("403") && post("sid=nope", true).contains("403"), "only an unlocked phone, with the header");
         assert!(post(&cookie, true).contains("204"));
         assert_eq!(sh.devices(), vec!["iPhone 15 Pro".to_string()]);
         sh.stop.store(true, Ordering::SeqCst);
     }
     #[test]
-    fn the_link_and_the_code_work_once() {
+    fn people_stay_in_until_disconnect_while_the_code_moves_on() {
         let dir = tempfile::tempdir().unwrap();
         let (port, sh) = start(false, dir.path());
-        let (old, old_code) = (sh.token(), sh.state.lock().unwrap().code.clone());
-        let unlock = |t: &str, code: &str| ask(port, &format!("POST /s/{t}/unlock HTTP/1.1\r\nHost: x\r\nContent-Length: 11\r\n\r\n"), format!("code={code}").as_bytes());
-        let (_, head, _) = unlock(&old, "123456");
+        let t = sh.token();
+        let (_, head, _) = ask(port, &format!("POST /s/{t}/unlock HTTP/1.1\r\nHost: x\r\nContent-Length: 11\r\n\r\n"), b"code=123456");
+        assert!(!head.contains("Max-Age"), "the phone's access does not time out");
         let cookie = cookie_of(&head);
-        let (status, ..) = ask(port, &format!("GET /s/{old}/f/0 HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"");
-        assert!(status.contains("200"));
-        settle(&sh, &old);
-        let (fresh, fresh_code) = (sh.token(), sh.state.lock().unwrap().code.clone());
-        assert_ne!(fresh, old, "a new link after the only file was downloaded");
-        assert_ne!(fresh_code, old_code);
-        let (status, _, page) = ask(port, &format!("GET /s/{old} HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"");
-        assert!(status.contains("410") && String::from_utf8_lossy(&page).contains("link was used"), "the old link says it was used: {status}");
-        let (status, ..) = ask(port, &format!("GET /s/{old}/f/0 HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"");
-        assert!(status.contains("410"), "the old cookie opens nothing: {status}");
-        let (status, ..) = ask(port, &format!("GET /s/{fresh}/f/0 HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"");
-        assert!(status.contains("403"), "the old cookie does not open the new link: {status}");
+        let get = || ask(port, &format!("GET /s/{t}/f/0 HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"").0;
+        assert!(get().contains("200"));
+        sh.rotate_code();
+        sh.state.lock().unwrap().started = Instant::now().checked_sub(LIFETIME * 2).unwrap_or_else(Instant::now);
+        assert!(get().contains("200"), "still in after the code changed and long after joining");
+        sh.rotate();
+        let (status, _, page) = ask(port, &format!("GET /s/{t} HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"");
+        assert!(status.contains("410") && String::from_utf8_lossy(&page).contains("link was used"), "\"Not you?\" puts everybody out: {status}");
+        sh.stop.store(true, Ordering::SeqCst);
+    }
+    /// Sends one request to the PC's page and returns everything that comes back.
+    fn local(port: u16, method: &str, path: &str, cookie: &str, marked: bool, body: &[u8]) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mark = if marked { "X-Sora: 1\r\n" } else { "" };
+        write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: {cookie}\r\n{mark}Content-Length: {}\r\n\r\n", body.len()).unwrap();
+        let _ = s.write_all(body);
+        let mut out = Vec::new();
+        let _ = s.read_to_end(&mut out);
+        String::from_utf8_lossy(&out).into_owned()
+    }
+    #[test]
+    fn the_pcs_page_sends_only_to_its_phone_and_only_for_whoever_sora_sent_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let (port, sh) = start(false, dir.path());
+        let t = sh.token();
+        let join = || { sh.open_door(); let code = sh.state.lock().unwrap().code.clone(); cookie_of(&ask(port, &format!("POST /s/{t}/unlock HTTP/1.1\r\nHost: x\r\nContent-Length: 11\r\n\r\n"), format!("code={code}").as_bytes()).1) };
+        let (first, second) = (join(), join());
+        let sid = first.trim_start_matches("sid=").to_string();
+        let url = pc::open(&sh, &sid).unwrap();
+        let (local_port, path) = url.strip_prefix("http://127.0.0.1:").and_then(|u| u.split_once('/')).map(|(p, r)| (p.parse::<u16>().unwrap(), format!("/{r}"))).unwrap();
+        let opened = local(local_port, "GET", &path, "", false, b"");
+        assert!(opened.starts_with("HTTP/1.1 303") && opened.contains("HttpOnly; SameSite=Strict"));
+        assert!(local(local_port, "GET", &path, "", false, b"").starts_with("HTTP/1.1 410"), "the address works once");
+        let line = |name: &str| opened.lines().find_map(|l| l.strip_prefix(name)).unwrap().to_string();
+        let (tab, key) = (line("Location: "), line("Set-Cookie: ").split(';').next().unwrap().to_string());
+        assert!(local(local_port, "GET", &format!("{tab}state"), "", false, b"").starts_with("HTTP/1.1 403"), "nothing without the cookie");
+        let mut s = TcpStream::connect(("127.0.0.1", local_port)).unwrap();
+        write!(s, "GET {tab}state HTTP/1.1\r\nHost: evil.example:{local_port}\r\nCookie: {key}\r\n\r\n").unwrap();
+        let mut rebound = String::new();
+        let _ = s.read_to_string(&mut rebound);
+        assert!(rebound.starts_with("HTTP/1.1 403"), "another name for this address is refused");
+        assert!(local(local_port, "PUT", &format!("{tab}add?name=x.txt"), &key, false, b"x").starts_with("HTTP/1.1 403"), "changes need the header");
+        assert!(local(local_port, "PUT", &format!("{tab}add?name=..%2F..%2Fnote.txt"), &key, true, b"from the pc").starts_with("HTTP/1.1 201"));
+        let added = sh.files_for(&sid);
+        assert_eq!(added.len(), 2);
+        assert!(!added[1].0.contains(['/', '\\']), "no path in the name: {}", added[1].0);
+        let get = |cookie: &str| ask(port, &format!("GET /s/{t}/f/1 HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n"), b"");
+        assert!(get(&second).0.contains("404"), "another phone cannot fetch it");
+        assert_eq!(get(&first).2, b"from the pc");
+        assert!(local(local_port, "GET", &format!("{tab}state"), &key, false, b"").contains("\"state\":\"got\""));
+        let copy = sh.file_for(&sid, 1).unwrap().0;
+        sh.state.lock().unwrap().active.insert(sid.clone(), Instant::now().checked_sub(IDLE).unwrap());
+        sh.drop_idle();
+        assert!(!sh.has(&sid) && sh.devices().len() == 1 && !copy.exists(), "three idle minutes: out, its files gone, the other stays");
+        assert!(get(&first).0.contains("403"));
+        assert!(local(local_port, "GET", &format!("{tab}state"), &key, false, b"").contains("\"connected\":false"));
+        sh.stop.store(true, Ordering::SeqCst);
+        sh.clear_temp();
+    }
+    #[test]
+    fn files_from_the_pc_wait_for_the_phone_to_accept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, sh) = start(true, dir.path());
+        let add = |name: &str| sh.state.lock().unwrap().extra.push(Extra { sid: "p".into(), path: dir.path().join(name), name: name.into(), size: 1, got: false, ok: None });
+        add("a"); add("b"); add("c");
+        assert_eq!((sh.files_for("p").len(), sh.waiting("p").len()), (1, 3), "nothing is offered for download before the answer");
+        assert!(sh.file_for("p", 1).is_none());
+        sh.take("p", 1, false);
+        sh.take("p", 1, true);
+        assert_eq!(sh.file_for("p", 1).unwrap().1, "b");
+        add("d");
+        sh.take("p", 2, true);
+        let names: Vec<String> = sh.files_for("p").into_iter().map(|f| f.0).collect();
+        assert_eq!(names, ["secret-plan.txt", "b", "c", "d"], "what the phone already had keeps its place; the declined one is gone");
         sh.stop.store(true, Ordering::SeqCst);
     }
     /// A live server for driving the pages with a real browser: SORA_DUMP=<folder> cargo test serve_for_browser -- --ignored
@@ -838,7 +1006,7 @@ Content-Length: {}
         let t = sh.token();
         std::fs::write(dir.join("unlock.html"), unlock_page(&t, "DESKTOP-ALEX", false)).unwrap();
         std::fs::write(dir.join("unlock-wrong.html"), unlock_page(&t, "DESKTOP-ALEX", true)).unwrap();
-        std::fs::write(dir.join("list.html"), list_page(&sh, &t, true)).unwrap();
+        std::fs::write(dir.join("list.html"), list_page(&sh, &t, true, "")).unwrap();
         std::fs::write(dir.join("done.html"), done_page()).unwrap();
         sh.stop.store(true, Ordering::SeqCst);
     }
@@ -871,6 +1039,7 @@ Content-Length: {}
         assert_eq!(safe_name("..\\..\\Windows\\evil.exe"), "evil.exe");
         assert_eq!(safe_name("a/b:c*d?.txt"), "bcd.txt");
         assert_eq!(safe_name("CON.txt"), "_CON.txt");
+        assert_eq!(safe_name("photo\u{202e}gpj.exe"), "photogpj.exe");
         assert_eq!(safe_name("  ..  "), "file");
         assert_eq!(safe_name(&"x".repeat(300)).len(), 120);
         assert_eq!(percent_decode("a%20b%2Fc+d%zz"), "a b/c d%zz");

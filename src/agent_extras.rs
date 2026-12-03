@@ -42,6 +42,7 @@ fn remember_folder(app: &AppHandle, folder: &str) {
 #[tauri::command]
 pub async fn agent_pick_folder() -> Option<String> {
     let _aside = crate::Aside::new();
+    let _aside = crate::Aside::new();
     rfd::AsyncFileDialog::new().set_title("Folder for the new session").pick_folder().await.map(|p| p.path().display().to_string())
 }
 /// What you typed, as one line the agent takes as its first prompt: no control characters, 4000 characters at most (pure; tested).
@@ -155,7 +156,7 @@ fn with_recap<R>(app: &AppHandle, f: impl FnOnce(&mut Recap) -> R) -> Option<R> 
     if let Some(p) = recap_file(app) { let _ = std::fs::write(p, serde_json::to_vec(r).unwrap_or_default()); }
     Some(out)
 }
-/// Counts one agent event into this week (12 weeks are kept). `turn_ms`: how long a finished turn took.
+/// Counts one agent event into this week (54 weeks are kept: a whole calendar year for the activity grid). `turn_ms`: how long a finished turn took.
 pub fn count(app: &AppHandle, agent: &str, project: &str, kind: &str, tool: &str, input: &Value, turn_ms: Option<i64>, now: i64) {
     let (week, day) = week_of(now, local_offset_min());
     let _ = with_recap(app, |r| {
@@ -172,7 +173,7 @@ pub fn count(app: &AppHandle, agent: &str, project: &str, kind: &str, tool: &str
             "Stop" | "StopFailure" => if let Some(ms) = turn_ms.filter(|m| *m > 0 && *m < 24 * 3_600_000) { let min = ms as f64 / 60000.0; w.minutes += min; w.longest_minutes = w.longest_minutes.max(min); },
             _ => {}
         }
-        while r.weeks.len() > 12 { let first = r.weeks.keys().next().cloned(); if let Some(k) = first { r.weeks.remove(&k); } }
+        while r.weeks.len() > 54 { let first = r.weeks.keys().next().cloned(); if let Some(k) = first { r.weeks.remove(&k); } }
     });
 }
 /// Last week's recap (or this week's when asked from the tab), and whether it is new since you last saw one.
@@ -185,7 +186,9 @@ pub fn agent_recap(app: AppHandle, current: bool) -> Value {
     with_recap(&app, |r| {
         let w = r.weeks.get(&key).cloned();
         let fresh = !current && r.on != Some(false) && w.as_ref().is_some_and(|w| w.turns > 0) && r.seen != key;
-        json!({ "week": key, "data": w, "fresh": fresh, "on": r.on != Some(false) })
+        // For the activity grid of the share picture: prompts per weekday of every week kept.
+        let history: BTreeMap<&String, &BTreeMap<String, u32>> = r.weeks.iter().map(|(k, w)| (k, &w.days)).collect();
+        json!({ "week": key, "data": w, "history": history, "fresh": fresh, "on": r.on != Some(false) })
     }).unwrap_or(Value::Null)
 }
 #[tauri::command]

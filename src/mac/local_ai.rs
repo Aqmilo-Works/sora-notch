@@ -41,7 +41,7 @@ pub(super) fn engine_hint(id: &str) -> Option<String> {
     })
 }
 /// Shows a file selected in Finder.
-pub(super) fn reveal(file: &Path) { let _ = Command::new("open").arg("-R").arg(file).spawn(); }
+pub(crate) fn reveal(file: &Path) { let _ = Command::new("open").arg("-R").arg(file).spawn(); }
 /// The voice separation package for macOS: sherpa-onnx's universal (Apple silicon and Intel) shared build.
 pub(super) const SPEAKER_DETAIL: &str = "sherpa-onnx v2.0.1, CPU (macOS)";
 pub(super) const SPEAKER_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-osx-universal2-shared-no-tts.tar.bz2";

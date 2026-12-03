@@ -286,6 +286,8 @@ pub(crate) fn shell_image(path: String, icon_only: bool) -> AppResult<String> {
 pub(crate) const CHAT_HELPER_UPDATES: bool = false;
 /// A menu bar icon: with no Dock icon and no app menu (LSUIElement), it is the sure way to Settings and Quit.
 pub(crate) const TRAY_VISIBLE: bool = true;
+/// The face's eyes as a template image, which the menu bar tints for light, dark and selected.
+pub(crate) fn tray_icon() -> &'static [u8] { include_bytes!("../../icons/tray-mac.png") }
 /// The Beta features (Meeting, the chat apps) are not offered on macOS (they did not work well there).
 pub(crate) const BETA: bool = false;
 /// Sora.app replaces itself from the signed Sora-macos-<cpu>.zip of a GitHub release (update.rs; build-macos.sh --release).

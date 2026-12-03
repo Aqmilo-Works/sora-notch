@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sora recorder</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#f5f5f7;font:14px/1.5 system-ui,sans-serif}
+main{width:min(100% - 48px,380px);padding:28px;border:1px solid #232325;border-radius:18px;background:#0c0c0d}
+h1{margin:0 0 8px;font-size:18px;font-weight:550}
+p{margin:0;color:#a1a1a8}
+button{margin-top:20px;height:40px;padding:0 18px;border:0;border-radius:10px;background:#4f9dff;color:#000;font:inherit;font-weight:550;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible{outline:2px solid #dec9b5;outline-offset:2px}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Record one tab</h1>
+<p id="text" role="status">Pick your meeting tab and keep “Also share tab audio” on. Only that tab's sound goes to Sora on this computer. Let everyone know you record.</p>
+<button id="go" type="button">Choose tab</button>
+</main>
+<script src="a.js"></script>
+</body>
+</html>

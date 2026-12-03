@@ -46,7 +46,7 @@
         <h2 class="group-title">Behavior</h2>
         <div class="group">
           <label class="row" data-find="hide when maximized fullscreen"><span class="row-text"><strong>Hide when maximized</strong></span><input id="maximize-toggle" class="switch" type="checkbox" role="switch" aria-label="Hide when maximized" disabled></label>
-          <label class="row" data-find="edge handle capsule"><span class="row-text"><strong>Edge handle</strong><small>A thin capsule stays while hidden</small></span><input id="edge-toggle" class="switch" type="checkbox" role="switch" aria-label="Edge handle" disabled></label>
+          <label class="row" data-find="top bump edge handle"><span class="row-text"><strong>Top bump</strong><small>A small bump stays at the top while hidden. Click it to open.</small></span><input id="edge-toggle" class="switch" type="checkbox" role="switch" aria-label="Top bump" disabled></label>
           <div class="row" data-find="game mode"><span class="row-text"><strong>Game Mode</strong><small>Hide Sora during games</small></span><span class="seg" id="game-mode-seg" role="group" aria-label="Game Mode"><button type="button" data-v="off">Off</button><button type="button" data-v="auto">Auto</button><button type="button" data-v="always">Always</button></span></div>
         </div>
         <p id="desktop-status" class="status" role="status"></p>
@@ -84,46 +84,94 @@
           <p id="agent-status" class="status" role="status"></p>
         </div>
       </div>
-      <div class="panel" id="panel-meeting" data-title="Meeting" data-sub="Record calls and transcribe them on this PC." data-advanced>
-        <div class="group"><label class="row" data-find="meeting recorder record zoom teams audio"><span class="row-text"><strong>Meeting recorder</strong><small>Tell people when you record.</small></span><input id="lab-meeting" class="switch" type="checkbox" role="switch" aria-label="Meeting recorder"></label></div>
+      <div class="panel" id="panel-meeting" data-title="Meeting" data-sub="Record, transcribe and summarize meetings." data-advanced>
+        <div class="group"><label class="row" data-find="meeting recorder record zoom teams audio"><span class="row-text"><strong>Meeting recorder</strong><small>Tell people when you record.</small></span><input id="lab-meeting" class="switch" type="checkbox" role="switch" aria-label="Meeting recorder"></label>
+          <div id="meeting-timing-row" class="row" data-find="transcribe timing during after meeting" hidden><span class="row-text"><strong>Transcribe</strong><small id="meeting-timing-note" role="status">Starts after recording.</small></span><span id="meeting-timing" class="seg" role="group" aria-label="Transcription timing" aria-describedby="meeting-timing-note"><button type="button" data-v="after">After meeting</button><button type="button" data-v="live">During meeting</button></span></div>
+          <div id="meeting-source-row" class="row" data-find="meeting ai local cloud source" hidden><span class="row-text"><strong>Meeting AI</strong><small id="meeting-source-note" role="status">Set up a transcript model or Cloud AI.</small></span><span id="meeting-source" class="seg" role="group" aria-label="Meeting AI" aria-describedby="meeting-source-note"><button type="button" data-v="local" disabled>Local</button><button type="button" data-v="cloud" disabled>Cloud</button></span></div>
+        </div>
         <div id="labs-meeting" hidden>
           <h2 class="group-title">Recording</h2>
           <div class="group">
             <div class="row" data-find="recordings folder"><span class="row-text"><strong>Save to</strong><small id="meeting-folder">Documents\Sora Recordings</small></span><button class="button" type="button" id="meeting-folder-pick">Change</button></div>
             <div class="row" data-find="transcript language indonesian english auto"><span class="row-text"><strong>Transcript language</strong><small>Picking one is more accurate than Auto.</small></span><span class="seg" id="meeting-lang-seg" role="group" aria-label="Transcript language"><button type="button" data-v="auto">Auto</button><button type="button" data-v="id">Indonesian</button><button type="button" data-v="en">English</button></span></div>
           </div>
+          <section id="meeting-bundles" hidden><h2 class="group-title">Meeting packages</h2><div class="pkgs" id="pkgs-bundles" data-find="meeting lite pro qwen offline"></div></section>
+          <details id="meeting-individual" hidden>
+            <summary id="individual-models-title">Individual Models</summary>
+            <div class="individual-head">
+              <div class="seg" id="individual-model-switch" role="group" aria-labelledby="individual-models-title">
+                <button type="button" class="on" data-v="transcript" aria-pressed="true" aria-controls="individual-asr">Transcript</button>
+                <button type="button" data-v="summary" aria-pressed="false" aria-controls="individual-summary">Summary</button>
+              </div>
+            </div>
+            <div id="individual-asr" class="pkgs"></div>
+            <div id="individual-summary" class="pkgs" hidden></div>
+          </details>
+          <section id="meeting-legacy" hidden>
           <h2 class="group-title">Transcript</h2>
           <div class="pkgs" id="pkgs" data-find="meeting transcript package lite balanced powerful whisper offline download"></div>
           <h2 class="group-title">Summary <span class="opt">Optional</span></h2>
           <div class="pkgs" id="pkgs-sum" data-find="meeting summary optional qwen offline download"></div>
+          </section>
           <p id="ai-status" class="status" role="status"></p>
-          <h2 class="group-title">Cloud AI <span class="opt">Optional</span></h2>
-          <div class="group"><label class="row" data-find="cloud ai summary claude openai ollama lm studio api key"><span class="row-text"><strong>Summaries in the cloud</strong><small>Use your own cloud AI to write meeting summaries.</small></span><input id="cloud-on" class="switch" type="checkbox" role="switch" aria-label="Summaries in the cloud"></label></div>
-          <div id="cloud-more" hidden>
-            <div class="group labs-gap">
-              <div class="row" data-find="cloud service claude openai compatible groq openrouter ollama"><span class="row-text"><strong>Service</strong><small>Choose the AI service you use.</small></span><span class="seg" id="cloud-provider-seg" role="group" aria-label="Service"><button type="button" data-v="claude">Claude</button><button type="button" data-v="openai">OpenAI</button><button type="button" data-v="other">Other</button></span></div>
-            </div>
-            <form class="tg-login cloud-form" id="cloud-form" autocomplete="off">
-              <label class="tg-field" id="cloud-url-field" for="cloud-url"><span>Address</span><input id="cloud-url" type="text" spellcheck="false" autocomplete="off" placeholder="http://localhost:11434/v1"></label>
-              <div class="tg-field cloud-model-field"><span id="cloud-model-label">Model</span>
+          <section id="cloud-settings" class="group" aria-labelledby="meeting-cloud-title">
+            <label class="row cloud-heading" data-find="cloud ai summary claude openai gemini api key">
+              <span class="row-text"><strong id="meeting-cloud-title">Cloud AI</strong><small>Use your AI service for meeting notes.</small></span>
+              <input id="cloud-on" class="switch" type="checkbox" role="switch" aria-label="Use cloud AI">
+            </label>
+            <div id="cloud-more" hidden>
+              <div class="cloud-provider">
+                <span class="cloud-label" id="cloud-service-label">Summary service</span>
+                <span class="seg" id="cloud-provider-seg" role="group" aria-labelledby="cloud-service-label">
+                  <button type="button" data-v="claude">Claude</button><button type="button" data-v="openai">OpenAI</button><button type="button" data-v="gemini">Gemini</button><button type="button" data-v="other">Other</button>
+                </span>
+              </div>
+              <form class="cloud-form" id="cloud-form" autocomplete="off">
+                <div id="cloud-credentials">
+                  <label class="tg-field" id="cloud-url-field" for="cloud-url"><span>API address</span><input id="cloud-url" type="text" spellcheck="false" placeholder="http://localhost:11434/v1"></label>
+                  <div class="cloud-key-line">
+                    <label class="tg-field" for="cloud-key"><span>API key</span><input id="cloud-key" type="password" spellcheck="false" autocomplete="off"></label>
+                    <button class="button primary" id="cloud-save-key" type="submit">Connect</button>
+                  </div>
+                  <button class="button" type="button" id="cloud-key-remove" hidden>Remove key</button>
+                </div>
+                <div id="cloud-account" hidden><span class="cloud-account-info"><span id="cloud-account-label">API key saved</span><span id="cloud-current-model" hidden></span></span><button type="button" id="cloud-edit">Edit connection</button></div>
+                <p id="cloud-status" class="status" role="status"></p>
+                <div class="tg-field cloud-model-field" id="cloud-model-field" hidden><span id="cloud-model-label">Summary model</span>
                 <div class="cloud-pick">
                   <button type="button" class="cloud-model-btn" id="cloud-model-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="cloud-model-label cloud-model-name"><span id="cloud-model-name"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
                   <input id="cloud-model" type="text" spellcheck="false" autocomplete="off" aria-labelledby="cloud-model-label" hidden>
                   <button type="button" class="cloud-icon" id="cloud-model-refresh" aria-label="Refresh the model list" title="Refresh the list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg></button>
                   <div class="cloud-menu" id="cloud-menu" role="listbox" aria-labelledby="cloud-model-label" hidden></div>
-                </div>
+                <button id="cloud-save-model" class="button" type="submit" hidden>Save model</button></div>
               </div>
-              <label class="tg-field" for="cloud-key"><span>API key</span><input id="cloud-key" type="password" spellcheck="false" autocomplete="off"></label>
-              <button class="button primary" type="submit">Save</button>
-              <button class="button" type="button" id="cloud-key-remove" hidden>Remove key</button>
-            </form>
-            <p id="cloud-status" class="status" role="status"></p>
-          </div>
+              </form>
+              <label id="cloud-audio-row" class="row" hidden>
+                <span class="row-text"><strong>Process meetings automatically</strong><small id="cloud-audio-note"></small></span>
+                <input id="cloud-audio" class="switch" type="checkbox" role="switch" aria-describedby="cloud-audio-note">
+              </label>
+              <details id="speech-routing" hidden><summary><span>Transcription options</span><span id="speech-choice"></span></summary>
+              
+              <div class="seg" id="speech-service" role="group" aria-label="Transcription service"><button type="button" data-v="auto">Auto</button><button type="button" data-v="openai">OpenAI</button><button type="button" data-v="gemini">Gemini</button><button type="button" data-v="other">Other</button><button type="button" data-v="local">Local</button><button type="button" data-v="separate">Separate API</button></div>
+              <div id="separate-speech" hidden>
+                <label class="tg-field"><span>Speech API base URL</span><input id="speech-url" type="url" placeholder="https://api.groq.com/openai/v1" autocomplete="off"></label>
+                <label class="tg-field"><span>Speech model</span><input id="speech-id" type="text" spellcheck="false" autocomplete="off"></label>
+                <label class="tg-field"><span>Speech API key</span><input id="speech-key" type="password" autocomplete="off"></label>
+                <label class="row"><span>Use audio chat endpoint</span><input id="speech-chat" class="switch" type="checkbox"></label>
+                <button type="button" class="button" id="speech-verify">Verify and save</button>
+                <button type="button" class="button" id="speech-remove" hidden>Remove</button>
+                <small id="speech-status" role="status">Verification sends one second of synthetic silence.</small>
+              </div>
+              <label class="tg-field" id="speech-model-field" hidden><span>Transcription model ID</span><input id="speech-model" type="text" placeholder="Auto-detect" spellcheck="false" maxlength="100"></label>
+            </details>
+            </div>
+          </section>
         </div>
       </div>
       <div class="panel" id="panel-chats" data-title="Chat" data-sub="Reply to messages right from the notch." data-advanced>
         <div class="chat-split">
-          <div class="group"><label class="row" data-find="hide message text privacy chat preview whatsapp telegram"><span class="row-text"><strong>Hide message text</strong><small>Chat cards say only what was sent, like "Sent a photo"</small></span><input id="hide-chat-toggle" class="switch" type="checkbox" role="switch" aria-label="Hide message text" disabled></label></div>
+          <div class="group"><label class="row" data-find="hide message text privacy chat preview whatsapp telegram"><span class="row-text"><strong>Hide message text</strong><small>Chat cards say only what was sent, like "Sent a photo"</small></span><input id="hide-chat-toggle" class="switch" type="checkbox" role="switch" aria-label="Hide message text" disabled></label>
+            <div class="row" data-find="keep chat history days notch privacy delete"><span class="row-text"><strong>Keep chat history</strong><small>Older messages are deleted from the History tab</small></span><span class="seg" id="history-seg" role="group" aria-label="Keep chat history"><button type="button" data-v="7">7 days</button><button type="button" data-v="30">30 days</button><button type="button" data-v="90">90 days</button></span></div></div>
           <div class="chat-apps" id="chat-apps" role="tablist" aria-label="Chat apps">
             <button class="chat-app on" type="button" role="tab" data-app="whatsapp" aria-selected="true"><span class="chat-logo" data-mark="WhatsApp"></span><span class="chat-name"><b>WhatsApp</b><small id="ca-whatsapp">Off</small></span></button>
             <button class="chat-app" type="button" role="tab" data-app="telegram" aria-selected="false"><span class="chat-logo" data-mark="Telegram"></span><span class="chat-name"><b>Telegram</b><small id="ca-telegram">Off</small></span></button>

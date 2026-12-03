@@ -156,19 +156,19 @@ pub async fn send_files(app:tauri::AppHandle,window:tauri::WebviewWindow,device:
     if paths.is_empty()||paths.len()>80{return Err("Choose 1–80 files to send.".into())}
     {
         let queue=app.state::<SendQueue>();let queue=queue.0.lock().map_err(err)?;
-        if paths.iter().any(|path|!queue.iter().any(|s|s.path==*path&&!s.directory)){return Err("A selected file is no longer in Send.".into())}
+        if paths.iter().any(|path|!queue.iter().any(|s|s.path==*path)){return Err("A selected file is no longer in Send.".into())}
     }
-    let mut seen=std::collections::HashSet::new();let mut names=std::collections::HashSet::new();
-    if peer.protocol=="quickshare"{return quick_share(window,&peer,paths).await}
+    // Folders are opened up: LocalSend gets "Folder/sub/file" names.
+    let parts=crate::folders::expand(&paths)?;
+    if peer.protocol=="quickshare"{return quick_share(window,&peer,parts).await}
     let mut batch=Vec::new();let mut manifest=serde_json::Map::new();
-    for path in paths{
-        if !seen.insert(path.clone()){continue}
-        let name=file_name(Path::new(&path),&mut names)?;
-        let file=tokio::fs::File::open(&path).await.map_err(|_|format!("Cannot open {name}."))?;
+    for part in &parts{
+        let name=part.name.clone();
+        let file=tokio::fs::File::open(&part.path).await.map_err(|_|format!("Cannot open {name}."))?;
         let meta=file.metadata().await.map_err(err)?;if !meta.is_file(){return Err(format!("{name} is not a regular file."))}
         let id=uuid::Uuid::new_v4().to_string();let size=meta.len();
         manifest.insert(id.clone(),json!({"id":id,"fileName":name,"size":size,"fileType":"application/octet-stream"}));
-        batch.push(Outbound{id,path,name,size,file});
+        batch.push(Outbound{id,path:part.source.clone(),name,size,file});
     }
     let base=format!("{}://{}/api/localsend/v2",peer.protocol,peer.address);
     let c=client(&net,Some(peer.fingerprint))?;
@@ -176,7 +176,7 @@ pub async fn send_files(app:tauri::AppHandle,window:tauri::WebviewWindow,device:
     let mut prep=c.post(format!("{base}/prepare-upload")).json(&json!({"info":sender,"files":manifest})).timeout(Duration::from_secs(90));
     if !pin.is_empty(){prep=prep.query(&[("pin",&pin)]);}
     let response=prep.send().await.map_err(|_|"Could not reach or verify the selected device.")?;
-    if response.status().as_u16()==204{return Ok(Delivery{completed:batch.into_iter().map(|f|f.path).collect(),skipped:0,error:None})}
+    if response.status().as_u16()==204{let all:Vec<String>=batch.iter().map(|f|f.path.clone()).collect();return Ok(Delivery{completed:crate::folders::whole(&parts,&all),skipped:0,error:None})}
     if !response.status().is_success(){return Err(status(response.status()))}
     let info=json_body(response).await?;let session=info["sessionId"].as_str().ok_or("Missing transfer session.")?;
     let count=batch.len();batch.retain(|f|info["files"][&f.id].as_str().is_some_and(|s|!s.is_empty()));
@@ -199,16 +199,18 @@ pub async fn send_files(app:tauri::AppHandle,window:tauri::WebviewWindow,device:
             Ok(r)=>result.error=Some(status(r.status())),Err(_)=>result.error=Some(format!("Connection lost during {}.",f.name))}
         let _=c.post(format!("{base}/cancel")).query(&[("sessionId",session)]).timeout(Duration::from_secs(2)).send().await;break
     }
+    result.completed=crate::folders::whole(&parts,&result.completed);
     Ok(result)
 }
 /// The same batch through Quick Share (see quick_share.rs); the phone's user accepts or declines all files at once.
-async fn quick_share(window:tauri::WebviewWindow,peer:&Peer,paths:Vec<String>)->AppResult<Delivery>{
-    let mut seen=std::collections::HashSet::new();let mut names=std::collections::HashSet::new();let mut items=Vec::new();
-    for path in paths{
-        if !seen.insert(path.clone()){continue}
-        let name=file_name(Path::new(&path),&mut names)?;
-        let meta=std::fs::metadata(&path).map_err(|_|format!("Cannot open {name}."))?;if !meta.is_file(){return Err(format!("{name} is not a regular file."))}
-        items.push(crate::quick_share::Item{path,name,size:meta.len()});
+async fn quick_share(window:tauri::WebviewWindow,peer:&Peer,parts:Vec<crate::folders::Part>)->AppResult<Delivery>{
+    // Quick Share has no folders: the files go flat.
+    let mut names=std::collections::HashSet::new();let mut items=Vec::new();let mut source=std::collections::HashMap::new();
+    for part in &parts{
+        let name=file_name(Path::new(&part.name),&mut names)?;
+        let path=part.path.to_string_lossy().into_owned();
+        source.insert(path.clone(),part.source.clone());
+        items.push(crate::quick_share::Item{path,name,size:part.size});
     }
     let addr:SocketAddr=peer.address.parse().map_err(err)?;
     let (count,me)=(items.len(),format!("Sora · {}",std::env::var("COMPUTERNAME").unwrap_or_else(|_|"PC".into())));
@@ -216,7 +218,8 @@ async fn quick_share(window:tauri::WebviewWindow,peer:&Peer,paths:Vec<String>)->
         crate::quick_share::Event::Code(code)=>{let _=window.emit("send-code",code);}
         crate::quick_share::Event::Progress{index,name,sent,total}=>{let _=window.emit("send-progress",json!({"index":index,"files":count,"name":name,"sent":sent,"total":total}));}
     })).await.map_err(err)??;
-    Ok(Delivery{skipped:if out.declined{count}else{0},completed:out.completed,error:out.error})
+    let arrived:Vec<String>=out.completed.iter().filter_map(|p|source.get(p).cloned()).collect();
+    Ok(Delivery{skipped:if out.declined{count}else{0},completed:crate::folders::whole(&parts,&arrived),error:out.error})
 }
 #[tauri::command]
 pub async fn send_file(app:tauri::AppHandle,window:tauri::WebviewWindow,device:String,path:String,pin:String)->AppResult<()>{

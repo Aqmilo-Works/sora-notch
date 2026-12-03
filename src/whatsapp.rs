@@ -170,7 +170,8 @@ fn spawn(app: &AppHandle, pair: bool) -> Result<(), String> {
             if matches!(was.as_str(), "linked" | "offline" | "starting") {
                 let wait = backoff(RESTARTS.fetch_add(1, Ordering::SeqCst));
                 thread::sleep(wait);
-                if crate::desktop::preferences(&app).feature_whatsapp && LINK.lock().map_or(false, |l| l.is_none()) { let _ = spawn(&app, false); }
+                // The switch or the emergency pause may have changed during the wait.
+                if crate::desktop::preferences(&app).feature_whatsapp && !crate::chat_updates::wa_paused() && LINK.lock().map_or(false, |l| l.is_none()) { let _ = spawn(&app, false); }
             }
         }
     });
@@ -204,7 +205,8 @@ fn handle(app: &AppHandle, v: &Value) {
             // Messages that waited while Sora was off arrive at once on connect: history only, no burst of notices.
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
             let from = if v["group"].as_bool() == Some(true) { text(v, "sender", 60) } else { String::new() };
-            if v["ts"].as_u64().map_or(true, |ts| now.saturating_sub(ts) < 120) { crate::notices::chat(app, "WhatsApp", &name, &from, &text(v, "text", 2000), &text(v, "kind", 20), &target, None); }
+            // Muted or archived on the phone: history only.
+            if v["quiet"].as_bool() != Some(true) && v["ts"].as_u64().map_or(true, |ts| now.saturating_sub(ts) < 120) { crate::notices::chat(app, "WhatsApp", &name, &from, &text(v, "text", 2000), &text(v, "kind", 20), &target, None); }
         }
         "sent" | "error" => {
             let Some(req) = v["req"].as_u64() else { return };

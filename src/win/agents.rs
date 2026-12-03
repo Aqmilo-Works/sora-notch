@@ -202,5 +202,5 @@ pub(super) fn alive(pipe: &Conn) -> bool { unsafe { PeekNamedPipe(*pipe, None, 0
 pub(super) fn write_reply(pipe: &Conn, line: &str) { unsafe { let _ = WriteFile(*pipe, Some(line.as_bytes()), None, None); let _ = windows::Win32::Storage::FileSystem::FlushFileBuffers(*pipe); } }
 pub(super) const VS_CODE: &str = "code.cmd";
 /// Shows a file selected in Explorer.
-pub(super) fn reveal(file: &std::path::Path) -> Result<(), String> { std::process::Command::new("explorer.exe").arg(format!("/select,{}", file.display())).spawn().map(|_| ()).map_err(|e| e.to_string()) }
+pub(super) fn reveal(file: &std::path::Path) -> Result<(), String> { use std::os::windows::process::CommandExt; std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", file.display())).spawn().map(|_| ()).map_err(|e| e.to_string()) }
 pub(super) const HOME_VAR: &str = "USERPROFILE";

@@ -3,6 +3,34 @@
 // watches). Text not in the table (names, paths, errors from Rust) stays as it is.
 const KEY = 'sora.lang';
 const ID = {
+  'Use your AI service for meeting notes.':'Pakai layanan AI untuk catatan meeting.',
+  'API address':'Alamat API', 'API key saved':'Kunci API tersimpan', 'Using server address':'Menggunakan alamat server',
+  'Edit connection':'Edit koneksi', 'Save model':'Simpan model', 'Connect':'Hubungkan',
+  'Process meetings automatically':'Proses meeting otomatis', 'Transcription options':'Opsi transkripsi',
+  'Choose a source':'Pilih sumber', 'Automatic':'Otomatis', 'Separate API':'API terpisah',
+  'Speech API base URL':'Alamat API transkrip', 'Speech model':'Model transkrip', 'Speech API key':'Kunci API transkrip',
+  'Use audio chat endpoint':'Gunakan endpoint chat audio', 'Verify and save':'Verifikasi dan simpan',
+  'Verification sends one second of synthetic silence.':'Verifikasi mengirim satu detik audio hening sintetis.',
+  'Automatic meeting AI':'AI meeting otomatis', 'Set up speech and summary services.':'Siapkan layanan transkrip dan ringkasan.',
+  'Summary service':'Layanan ringkasan','Summary model':'Model ringkasan','Choose where meeting notes are written.':'Pilih layanan untuk merangkum meeting.',
+  'Transcription service':'Layanan transkrip','Transcription model ID':'ID model transkrip','Auto-detect':'Deteksi otomatis',
+  'Use a service configured above or a local model.':'Pakai layanan yang sudah disiapkan atau model lokal.',
+  'Use a saved service for meeting notes.':'Gunakan layanan tersimpan untuk catatan meeting.',
+  'Verify the summary service and set up speech to text.':'Verifikasi layanan ringkasan dan siapkan transkripsi.',
+  'Verify access to transcription and a summary model.': 'Verifikasi akses ke model transkrip dan ringkasan.',
+  'Record, transcribe and summarize meetings.': 'Rekam, transkripsikan, dan ringkas meeting.',
+  'Meeting AI': 'AI Meeting', 'Local': 'Lokal', 'Use cloud AI': 'Gunakan Cloud AI',
+  'Cloud transcription': 'Transkripsi cloud', 'Allow meeting audio to be sent to OpenAI.': 'Izinkan audio meeting dikirim ke OpenAI.',
+  'OpenAI transcribes and summarizes.': 'OpenAI membuat transkrip dan ringkasan.', 'Runs on this device.': 'Diproses di perangkat ini.',
+  'Set up a transcript model or Cloud AI.': 'Pasang model transkrip atau siapkan Cloud AI.', 'Uploads audio during the meeting.': 'Audio diunggah saat meeting berlangsung.',
+  'Summarize a saved transcript.': 'Ringkas transkrip yang sudah tersimpan.',
+  'Remove individual models to install a package.': 'Hapus model eceran untuk memasang paket.',
+  'Individual Models': 'Model eceran', 'Transcript models': 'Model transkrip', 'Summary models': 'Model ringkasan',
+  'After meeting': 'Setelah meeting', 'During meeting': 'Saat meeting', 'Local transcript': 'Transkrip lokal', 'Local summary': 'Ringkasan lokal',
+  'Starts after recording.': 'Mulai setelah rekaman selesai.', 'Higher CPU and RAM use.': 'CPU dan RAM bekerja lebih berat.',
+  'Meeting packages': 'Paket Meeting', 'Transcript and summary': 'Transkrip dan ringkasan', 'In use': 'Sedang dipakai',
+  'Use': 'Gunakan',
+  'Comparing devices…': 'Membandingkan perangkat…',
   // window, sidebar, headers
   'Search': 'Cari', 'Search settings': 'Cari pengaturan', 'Settings sections': 'Bagian pengaturan', 'Minimize window': 'Kecilkan jendela', 'Close window': 'Tutup jendela',
   'General': 'Umum', 'Settings': 'Pengaturan', 'Advanced': 'Lanjutan', 'Chat': 'Chat', "What's New": 'Yang Baru', 'Search results': 'Hasil pencarian', 'No settings match.': 'Tidak ada pengaturan yang cocok.',
@@ -28,8 +56,9 @@ const ID = {
   // Notch
   'Shortcut': 'Pintasan', 'Show or hide the notch': 'Tampilkan atau sembunyikan notch', 'Record shortcut': 'Rekam pintasan', 'Placement': 'Posisi', 'Behavior': 'Perilaku',
   'Position': 'Letak', 'Left': 'Kiri', 'Center': 'Tengah', 'Right': 'Kanan', 'Display': 'Layar', 'Primary': 'Utama', 'Size': 'Ukuran',
+  'Keep chat history': 'Simpan riwayat chat', 'Older messages are deleted from the History tab': 'Pesan yang lebih lama dihapus dari tab History', '7 days': '7 hari', '30 days': '30 hari', '90 days': '90 hari',
   'Hide message text': 'Sembunyikan isi pesan', 'Chat cards say only what was sent, like "Sent a photo"': 'Kartu chat hanya menyebut jenisnya, seperti "Sent a photo"',
-  'Hide when maximized': 'Sembunyikan saat jendela penuh', 'Edge handle': 'Pegangan tepi', 'A thin capsule stays while hidden': 'Kapsul tipis tetap tampil saat tersembunyi',
+  'Hide when maximized': 'Sembunyikan saat jendela penuh', 'Top bump': 'Jendolan atas', 'A small bump stays at the top while hidden. Click it to open.': 'Jendolan kecil tetap di atas saat tersembunyi. Klik untuk membuka.',
   'Game Mode': 'Mode Game', 'Hide Sora during games': 'Sembunyikan Sora saat main game', 'Off': 'Mati', 'Auto': 'Otomatis', 'Always': 'Selalu',
   'Press Ctrl first…': 'Tekan Ctrl dulu…', 'Press a shortcut…': 'Tekan pintasan…',
   'Hold Ctrl, optionally Alt or Shift, then a key. Esc cancels.': 'Tahan Ctrl (boleh plus Alt atau Shift), lalu satu tombol. Esc untuk batal.',
@@ -40,7 +69,7 @@ const ID = {
   'Shortcut unavailable. Record another combination.': 'Pintasan tidak tersedia. Rekam kombinasi lain.', 'Could not load preferences. Reopen Settings to retry.': 'Gagal memuat pengaturan. Buka ulang Settings.',
   // AI Agent
   'AI Agent': 'AI Agent', 'Alerts': 'Peringatan', 'Sounds': 'Suara', 'Weekly recap': 'Rekap mingguan', 'Plan usage': 'Pemakaian paket',
-  'Connect': 'Hubungkan', 'Disconnect': 'Putuskan', 'Then run /hooks once': 'Lalu jalankan /hooks sekali', 'View only': 'Hanya lihat', 'Restart it once': 'Restart sekali',
+  'Connect': 'Hubungkan', 'Disconnect': 'Putuskan', 'Reconnect': 'Hubungkan ulang', 'Reconnect: some hooks no longer reach this Sora.': 'Hubungkan ulang: sebagian hook tidak lagi sampai ke Sora ini.', 'Then run /hooks once': 'Lalu jalankan /hooks sekali', 'View only': 'Hanya lihat', 'Restart it once': 'Restart sekali',
   'View only. Restart it once': 'Hanya lihat. Restart sekali', 'View only. Run hermes plugins enable sora': 'Hanya lihat. Jalankan hermes plugins enable sora',
   'More options': 'Opsi lain', 'Approve Antigravity commands': 'Setujui perintah Antigravity', 'Reconnect Antigravity after changing': 'Hubungkan ulang Antigravity setelah diubah',
   'Sounds folder': 'Folder suara', 'Your own finish.wav, approval.wav, question.wav': 'finish.wav, approval.wav, question.wav milikmu', 'Open': 'Buka',
@@ -64,7 +93,7 @@ const ID = {
   ' Sora connects as a linked device. WhatsApp may limit or ban your account. Be careful!': ' Sora terhubung sebagai perangkat tertaut. WhatsApp bisa membatasi atau memblokir akunmu. Hati-hati!',
   'Account': 'Akun', 'Link': 'Tautkan', 'New code': 'Kode baru', 'Unlink': 'Lepas', 'QR code to link WhatsApp': 'Kode QR untuk menautkan WhatsApp',
   'On your phone open WhatsApp, then Settings, Linked devices, Link a device, and scan this code.': 'Di HP, buka WhatsApp, lalu Setelan, Perangkat tertaut, Tautkan perangkat, dan pindai kode ini.',
-  'Not linked': 'Belum tertaut', 'Connecting…': 'Menghubungkan…', 'Scan the code below': 'Pindai kode di bawah', 'Linked': 'Tertaut', 'Linked, offline': 'Tertaut, offline',
+  'Not linked': 'Belum tertaut', 'Connecting…': 'Menghubungkan…', 'Scan the code below': 'Pindai kode di bawah', 'Let one more device in': 'Izinkan satu perangkat lagi', 'Press refresh to add another device': 'Tekan segarkan untuk menambah perangkat', 'Linked': 'Tertaut', 'Linked, offline': 'Tertaut, offline',
   'Not connected': 'Tidak terhubung', 'Offline': 'Offline', 'Helper missing': 'Helper tidak ada', 'Linking': 'Menautkan',
   'Telegram replies': 'Balas Telegram', 'Answer Telegram messages from the notch.': 'Balas pesan Telegram dari notch.',
   'Not signed in': 'Belum masuk', 'Sign out': 'Keluar', 'Phone number': 'Nomor HP', 'Code': 'Kode', 'Two-step password': 'Kata sandi dua langkah', 'Next': 'Lanjut',
@@ -82,6 +111,9 @@ const ID = {
 };
 // Text with a value inside: [English pattern, Indonesian with $1].
 const PATTERNS = [
+  [/^(.+) receives audio and transcripts\.$/, '$1 menerima audio dan transkrip.'],
+  [/^Only the transcript goes to (.+)\.$/, 'Hanya transkrip yang dikirim ke $1.'],
+  [/^Audio to (.+) · transcript to (.+)$/, 'Audio ke $1 · transkrip ke $2'],
   [/^Version (.+) is ready\.$/, 'Versi $1 siap dipasang.'], [/^Update to v(.*)$/, 'Perbarui ke v$1'], [/^Downloading (\d+)%$/, 'Mengunduh $1%'],
   [/^Display (\d+)$/, 'Layar $1'], [/^Install hooks for (.+)$/, 'Pasang hook untuk $1'], [/^Remove hooks from (.+)$/, 'Hapus hook dari $1'],
   [/^Linked as (.+)$/, 'Tertaut sebagai $1'], [/^Linked, offline as (.+)$/, 'Tertaut, offline sebagai $1'], [/^Signed in as (.+)$/, 'Masuk sebagai $1'],

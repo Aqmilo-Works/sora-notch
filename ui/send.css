@@ -310,7 +310,7 @@
 .info-wrap{position:relative;display:flex}
 .info-wrap.hidden{display:none}
 #info-tip{position:absolute;right:-6px;top:38px;z-index:60;width:230px;padding:9px 11px;border-radius:12px;background:#1b1b1f;box-shadow:0 8px 22px #000c,inset 0 0 0 1px #ffffff14;color:#d4d4d8;font-size:11.5px;line-height:1.45;text-align:left;opacity:0;visibility:hidden;transform:translateY(-3px);transition:opacity .15s,transform .15s,visibility .15s;pointer-events:none}
-.info-wrap:hover #info-tip,.info-wrap:focus-within #info-tip{opacity:1;visibility:visible;transform:none}
+.info-wrap:hover #info-tip,.info-wrap:has(:focus-visible) #info-tip{opacity:1;visibility:visible;transform:none}
 #send-scan{min-width:88px}
 /* QR Code: the picture of a phone scanning the code fills the sheet's free height, centred. Four pictures stack in one box; the beam sways and the
    laser runs up and down as transforms on their own layers (no repaint, so it costs the notch next to nothing). */
@@ -340,3 +340,17 @@
 #send-list .send-empty.big u{text-decoration:underline;text-underline-offset:3px;text-decoration-color:#ffffff55}
 #send-list .send-empty.big small{font-size:13.5px;color:#7d7d84}
 #send-list .send-empty.big:focus-visible{outline:2px solid #afc7e0;outline-offset:-2px}
+/* One device per code: the refresh beside the title opens the door again; it lights up while the door is shut. */
+#send .share-main .share-title{align-self:stretch;display:flex;align-items:center;justify-content:space-between}
+#send .share-title #share-add{flex:none;width:20px;height:20px;margin:-3px 0;padding:0;border:0;border-radius:50%;background:none;color:#ffffff80;cursor:pointer;display:inline-grid;place-items:center}
+#send .share-title #share-add svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#send .share-title #share-add:hover{background:#ffffff14;color:#fff}
+#send-share[data-locked=true] #share-add{background:var(--send-accent);color:#fff}
+#send-share[data-locked=true] #send-code{color:#ffffff40}
+#send-share[data-locked=true] .share-clock{visibility:hidden}
+/* A connected name opens this PC's page for it. */
+#send .share-devices button.share-device{border:0;font-family:inherit;color:#0b0b0c;cursor:pointer}
+#send .share-devices button.share-device:hover{background:#d9d9de}
+/* Send > Sora Contact: its view is in peer.css. This is the Cancel on Send's front while a transfer runs. */
+#peer-cancel{position:absolute;left:50%;bottom:8px;z-index:3;transform:translateX(-50%);height:24px;padding:0 12px;border:0;border-radius:12px;background:#1c1c1f;color:#e4e4e7;font:inherit;font-size:11.5px;cursor:pointer}
+#peer-cancel[hidden]{display:none}

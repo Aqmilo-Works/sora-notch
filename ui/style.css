@@ -173,3 +173,5 @@ header{padding-inline:18px}.view{margin-inline:20px}.weather{width:220px;padding
 /* Readable preferences, with help shown only while needed. */
 .settings-title{margin-bottom:8px}.settings-title h2{font-size:24px;line-height:28px}.settings-title>span{font-size:12px}.settings-title b{color:#a79eaa}
 .sora-settings h3{font-size:10.5px;line-height:14px;letter-spacing:1px;margin:0;color:#a3a3a3}.preference-row{min-height:42px}.preference-row strong{font-size:15px;line-height:22px}.preference-row select{width:144px;max-width:144px;font-size:12px;padding:7px 6px}.shortcut-record{min-width:144px;max-width:170px;font-size:12px;padding:7px 8px}.settings-foot{margin-top:4px;max-height:28px;overflow-y:auto;scrollbar-width:thin}.settings-foot #startup-status,.settings-foot #desktop-status,.settings-foot #focus-status{font-size:11px;line-height:14px}
+/* No eye or clear button of the browser engine in password fields. */
+input::-ms-reveal,input::-ms-clear{display:none}

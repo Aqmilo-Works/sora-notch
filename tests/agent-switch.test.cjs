@@ -22,6 +22,7 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
       if(name==='agents_state')return window.__sessions;
       if(name==='agent_pending')return window.__pending;
       if(name==='agent_hooks')return{claude:true};
+      if(name==='agent_usage'&&window.__usage)return window.__usage;
       if(name==='agent_usage')return window.__agy?{claude:null,codex:null,antigravity:window.__agy}:{claude:null,codex:{primary:{used:42,resets:now+3600000,mins:300},secondary:{used:12,resets:now+86400000*3,mins:10080}}};
       if(name==='monitors'||name==='shelf_list'||name==='board_list'||name==='history_list'||name==='app_marks')return[];
       if(name==='desktop_preferences')return{preferences:{},shortcut_active:true};return null}}};
@@ -61,6 +62,33 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
   await page.waitForTimeout(300);
   assert.deepEqual(await page.locator('#ai-side .ai-limit span').evaluateAll(s=>s.map(x=>x.firstChild.textContent)),['Antigravity · Opus 4.6'],'one row: the most used model');
   await page.screenshot({path:path.join(artifacts,'agent-usage-antigravity.png')});
+  // Three agents and four usage rows are more than the normal panel holds: it grows instead of cutting them.
+  await page.setViewportSize({width:760,height:620});
+  const view=()=>page.evaluate(()=>{const n=document.querySelector('#notch'),r=n.getBoundingClientRect(),room=q=>Math.round(r.bottom-Math.max(0,...[...document.querySelectorAll(q)].map(e=>e.getBoundingClientRect().bottom)));return{h:n.offsetHeight,side:room('#ai-side .ai-pick,#ai-side .ai-limit'),card:room('#ai-main .ai-opt,#ai-main .ai-actions button')}});
+  await page.evaluate(()=>{const now=Date.now(),a=window.__sessions[0];window.__sessions=[a,{...a,id:'b',agent:'codex'},{...a,id:'c',agent:'gemini'}];
+    const w=used=>({used,resets:now+3600000,mins:300});window.__usage={claude:{five_hour:w(60),seven_day:w(30)},codex:{primary:w(95),secondary:w(12)}}});
+  await page.click('[data-tab=home]');await page.waitForTimeout(300);await page.click('[data-tab=agents]');await page.waitForTimeout(900);
+  // Three agents and four usage rows: the panel stays its normal height, two rows show and the title counts the rest.
+  let v=await view();await page.screenshot({path:path.join(artifacts,'agent-column-full.png')});
+  assert.equal(v.h,234,'no taller with the switcher: '+JSON.stringify(v));
+  const usage=()=>page.evaluate(()=>{const b=document.querySelector('#ai-side .ai-usage'),r=b.getBoundingClientRect();return{more:b.querySelector('h3').dataset.more,shown:[...b.querySelectorAll('.ai-limit')].filter(x=>{const q=x.getBoundingClientRect();return q.bottom<=r.bottom+1&&q.top>=b.querySelector('h3').getBoundingClientRect().bottom-1}).length,at:b.scrollTop}});
+  assert.deepEqual(await usage(),{more:'+2 more ↓',shown:2,at:0});
+  await page.locator('#ai-side .ai-usage').hover();await page.mouse.wheel(0,300);await page.waitForTimeout(600);
+  const end=await usage();assert.equal(end.more,'','nothing left below');assert.equal(end.shown,2);assert.ok(end.at>0);
+  await page.evaluate(()=>{window.__sessions[0].at=Date.now()+9000;window.__emit('agents-updated',window.__sessions)});await page.waitForTimeout(400);
+  assert.deepEqual(await usage(),end,'an update keeps the place scrolled to');
+  await page.evaluate(()=>{window.__pending=[{id:'p2',session:'a',agent:'claude-code',project:'korus',tool:'Bash',verb:'run a command',detail:'npm test',questions:[],always:null,at:Date.now()}];window.__emit('agents-pending',window.__pending)});
+  await page.waitForTimeout(700);v=await view();assert.ok(v.card>=24,'the permission card is whole: '+JSON.stringify(v));
+  // A question, then its tab clicked again (as a click on its notice does): it keeps its height, nothing is cut.
+  await page.evaluate(()=>{window.__pending=[{id:'q9',session:'a',agent:'claude-code',project:'korus',tool:'AskUserQuestion',verb:'ask',detail:'',always:null,at:Date.now(),questions:[{question:'Which one?',multiSelect:false,options:['A','B','C','D'].map(label=>({label,description:'A description'}))}]}];window.__emit('agents-pending',window.__pending)});
+  await page.waitForTimeout(900);const first=await view();
+  await page.click('[data-tab=agents]');await page.waitForTimeout(900);v=await view();
+  // From the normal height the first sizing comes out 8 px short of the second (as before this change): never shorter.
+  assert.ok(v.h>=first.h&&v.h-first.h<=8,'tab clicked again: '+JSON.stringify({first,v}));assert.ok(first.card>=24&&v.card>=24,JSON.stringify({first,v}));
+  // Nothing on the right and nothing asked: the normal panel again.
+  await page.evaluate(()=>{window.__pending=[];window.__sessions=window.__sessions.slice(0,1);window.__usage={claude:null,codex:null};window.__emit('agents-pending',[])});
+  await page.click('[data-tab=home]');await page.waitForTimeout(300);await page.click('[data-tab=agents]');await page.waitForTimeout(900);
+  assert.equal((await view()).h,234,'back to the normal height');
   assert.equal(await page.locator('#agents select, #agents input[type=checkbox], #agents input[type=range]').count(),0,'no classic controls');
   assert.deepEqual(errors,[]);
   console.log('agent-switch PASS');

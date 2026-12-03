@@ -1,5 +1,5 @@
-// The Microsoft Store edition (labs_state.store): Settings has no AI Agent or Chat and no Beta frame, search finds nothing of them,
-// and the panel hides the chat history button. The full edition is covered by settings-ui and ui tests.
+// The Microsoft Store edition (labs_state.store): Settings has no Meeting or Chat and no Beta frame (AI Agent stays),
+// search finds nothing of them, and the panel hides the chat history button. The full edition: settings-ui and ui tests.
 const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../ui');
@@ -21,11 +21,9 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0];const f
       return null}}};
   });
   await page.goto('http://127.0.0.1:18768/settings.html');await page.evaluate(()=>document.fonts.ready);
-  await page.waitForFunction(()=>!document.querySelector('.tab[data-section=agent]'),null,{timeout:3000});
-  assert.deepEqual((await page.locator('.tab').allTextContents()).map(t=>t.trim()),['General','Notch','Meeting'],'Store tabs');
+  await page.waitForFunction(()=>!document.querySelector('.tab[data-section=chats]'),null,{timeout:3000});
+  assert.deepEqual((await page.locator('.tab').allTextContents()).map(t=>t.trim()),['General','Notch','AI Agent'],'Store tabs');
   assert.equal(await page.locator('#advanced-label').count(),0,'no Beta label');
-  await page.locator('.tab[data-section=meeting]').click();
-  assert.equal(await page.locator('#pane-title').textContent(),'Meeting');assert.equal(await page.locator('#pane-badge').isHidden(),true,'Meeting is not marked Beta');
   await page.locator('#filter').fill('whatsapp');
   assert.equal(await page.locator('.tab:not(.hidden)').count(),0,'search finds no chat settings');
   await page.locator('#filter').fill('');

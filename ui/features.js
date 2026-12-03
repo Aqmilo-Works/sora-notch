@@ -469,9 +469,11 @@ export function initFeatures({ invoke, listen, $, icon, toast, showError, notch,
   async function sendReply() {
     typedAt = 0;
     const text = chat.draft.trim(); if (!text || chat.sending) return;
+    const key = chat.replyTo;
     chat.sending = true; chat.replyError = ''; drawHistory();
-    try { await invoke(chat.replyTo.startsWith('tg:') ? 'tg_send' : 'wa_send', { chat: chat.replyTo.slice(3), text }); chat.draft = ''; chat.replyTo = ''; toast('Sent'); }
-    catch (e) { chat.replyError = String(e?.message || e || 'Not sent.'); }
+    // Another chat's box may be opened while this one sends: the result stays with the chat it was sent to.
+    try { await invoke(key.startsWith('tg:') ? 'tg_send' : 'wa_send', { chat: key.slice(3), text }); if (chat.replyTo === key) { chat.draft = ''; chat.replyTo = ''; } toast('Sent'); }
+    catch (e) { const why = String(e?.message || e || 'Not sent.'); if (chat.replyTo === key) chat.replyError = why; else showError(why); }
     chat.sending = false; drawHistory();
   }
   function replyBox() {

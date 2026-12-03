@@ -207,6 +207,32 @@ if (native) {
 // ---- Notch preferences ----
 let desktop = null, desktopBusy = false;
 const desktopControls = ['shortcut-record', 'maximize-toggle', 'edge-toggle', 'hide-chat-toggle', 'size-input'];
+function showMeetingTiming() {
+  const live = !!desktop?.meeting_realtime;
+  const local = !!desktop?.feature_local_ai && aiSeen?.parts.some(x => x.part.group === 'transcript' && x.part.kind === 'model' && x.installed && x.ready !== false);
+  const approved = !!desktop?.meeting_cloud_audio && (desktop.meeting_cloud_target ? desktop.meeting_cloud_target === cloud?.audio_target : cloud?.provider === 'openai' && (!cloud.audio_target || cloud.audio_target === 'openai|https://api.openai.com/v1|openai|https://api.openai.com/v1'));
+  const online = !!(cloud?.audio_ready && approved);
+  const speech = desktop?.meeting_speech_service || 'auto';
+  setSeg($('speech-service'), speech);
+  $('separate-speech').hidden = speech !== 'separate';
+  $('speech-model-field').hidden = !(speech === 'other' || (speech === 'auto' && cloud?.provider === 'other'));
+  if (document.activeElement !== $('speech-model')) $('speech-model').value = desktop?.meeting_speech_model || '';
+  const routeNote = cloud?.audio_local ? 'Local transcript · ' + cloud.label + ' summary' : (cloud?.audio_label || cloud?.label || '') + ' transcript · ' + (cloud?.label || '') + ' summary';
+  const source = online && (!local || desktop?.meeting_source === 'cloud') ? 'cloud' : local ? 'local' : '';
+  $('meeting-timing-row').hidden = !desktop?.feature_meeting;
+  $('meeting-source-row').hidden = !desktop?.feature_meeting;
+  setSeg($('meeting-source'), source);
+  $('meeting-source').querySelectorAll('button').forEach(b => { b.disabled = !(local && online); });
+  $('meeting-source-note').textContent = source === 'cloud' ? routeNote : source === 'local' ? 'Runs on this device.' : 'Set up a transcript model or Cloud AI.';
+  $('cloud-audio').checked = approved && !!cloud?.audio_ready;
+  $('cloud-audio').disabled = !cloud?.audio_ready;
+  $('cloud-audio-note').textContent = !cloud?.audio_ready ? 'Verify the summary service and set up speech to text.' : cloud.audio_local ? 'Only the transcript goes to ' + cloud.label + '.' : !cloud.audio_label || cloud.audio_label === cloud.label ? cloud.label + ' receives audio and transcripts.' : 'Audio to ' + cloud.audio_label + ' · transcript to ' + cloud.label;
+  showCloudSetup();
+  setSeg($('meeting-timing'), live ? 'live' : 'after');
+  const note = $('meeting-timing-note');
+  note.textContent = live ? (source === 'cloud' && !cloud?.audio_local ? 'Uploads audio during the meeting.' : 'Higher CPU and RAM use.') : 'Starts after recording.';
+  note.classList.toggle('timing-warning', live);
+}
 function showDesktop(snapshot) {
   desktop = snapshot.preferences;
   $('shortcut-record').textContent = keysLabel(desktop.shortcut);
@@ -219,10 +245,11 @@ function showDesktop(snapshot) {
   $('size-input').value = desktop.notch_size ?? 100; $('size-out').textContent = $('size-input').value + '%';
   setSeg($('display-seg'), desktop.notch_display || 'primary');
   setSeg($('meeting-lang-seg'), desktop.meeting_language || 'auto');
+  showMeetingTiming();
   showLabs(desktop);
   $('desktop-status').textContent = !snapshot.shortcut_active && desktop.shortcut !== 'None' ? 'Shortcut unavailable. Record another combination.' : '';
 }
-const desktopSegs = ['game-mode-seg', 'position-seg', 'display-seg', 'size-range', 'meeting-lang-seg'];
+const desktopSegs = ['meeting-timing','meeting-source','game-mode-seg', 'position-seg', 'display-seg', 'size-range', 'meeting-lang-seg'];
 function lockDesktop(on) { desktopControls.forEach(id => $(id).disabled = on); desktopSegs.forEach(id => $(id).classList.toggle('disabled', on)); }
 // One button per connected display; with a single display the row is not needed.
 async function loadDisplays() {
@@ -286,11 +313,12 @@ for (const [id, key] of Object.entries(LABS)) $(id).addEventListener('change', (
 // Connect/Disconnect first shows the exact change and the backup path; nothing is written until Install/Remove.
 function showHooks(st) {
   for (const b of document.querySelectorAll('#agent-rows button[data-agent]')) {
-    const id = b.dataset.agent, on = !!st[id.replace('-', '_')];
-    b.textContent = on ? 'Disconnect' : 'Connect'; b.dataset.on = String(on);
+    // Stale: hooks of ours are there but cannot reach this Sora, so a click installs them again.
+    const id = b.dataset.agent, on = !!st[id.replace('-', '_')], stale = !!st.stale?.includes(id);
+    b.textContent = on ? 'Disconnect' : stale ? 'Reconnect' : 'Connect'; b.dataset.on = String(on);
     document.querySelector('.agent-dot[data-agent="' + id + '"]').classList.toggle('on', on);
   }
-  $('agent-status').textContent = '';
+  $('agent-status').textContent = st.stale?.length ? 'Reconnect: some hooks no longer reach this Sora.' : '';
 }
 async function loadHooks() {
   try { showHooks(await invoke('agent_hooks')); } catch {}
@@ -351,6 +379,10 @@ $('meeting-folder-pick').onclick = async () => { try { const f = await invoke('m
 // Engines (and the voice detection) stay while another package of the same kind still has its model. Every transcript
 // package also brings the voice separation (the call's side as Person 1, 2…); the GPU library ships with Sora.
 const gbOf = b => (b / 1073741824 >= 1 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB');
+const BUNDLES = [
+  { group: 'transcript', key: 'Lite', model: 'asr-0.6b', summary: 'qwen35-2b' },
+  { group: 'transcript', key: 'Pro', model: 'asr-1.7b', summary: 'qwen35-4b' },
+];
 const PACKAGES = [
   { group: 'transcript', key: 'Lite', model: 'whisper-base-q5' },
   { group: 'transcript', key: 'Balanced', model: 'whisper-small' },
@@ -359,81 +391,180 @@ const PACKAGES = [
   { group: 'summary', key: 'Standard', model: 'qwen35-2b' },
   { group: 'summary', key: 'Deep', model: 'qwen35-4b' },
 ];
+const SINGLE = BUNDLES.flatMap(p => [
+  { group: 'transcript', key: 'Qwen3-ASR ' + (p.key === 'Lite' ? '0.6B' : '1.7B'), model: p.model, single: true },
+  { group: 'summary', key: 'Qwen3.5 ' + (p.key === 'Lite' ? '2B' : '4B'), model: p.summary, single: true },
+]);
+const componentIds = (group, model) => group === 'summary' ? ['llama-engine','llama-vulkan',model] : ['speech-engine','speech-vad','speaker-engine','speaker-seg','speaker-voice',model];
+function activateModel(p) {
+  if (p.summary) return {meeting_package:p.key,meeting_asr:p.model,meeting_summary:p.summary};
+  const previous = BUNDLES.find(b => b.key === desktop?.meeting_package);
+  return {meeting_asr:desktop?.meeting_asr || previous?.model || '', meeting_summary:desktop?.meeting_summary || previous?.summary || '', meeting_package:'', [p.group === 'summary' ? 'meeting_summary' : 'meeting_asr']:p.model};
+}
 const SHARED = { transcript: ['whisper-engine', 'whisper-vad', 'speaker-engine', 'speaker-seg', 'speaker-voice'], summary: ['llama-engine'] };
 let pkgRunning = null, pkgCancel = false, aiSeen = null, autoTranscript = false;
-const pkgIds = p => [...SHARED[p.group], p.model];
+const pkgIds = p => p.summary ? [...componentIds('transcript',p.model), ...componentIds('summary',p.summary)] : p.single ? componentIds(p.group,p.model) : [...SHARED[p.group], p.model];
+function hasIndividualModels(status) {
+  if (desktop?.meeting_package) return false;
+  const picks = [desktop?.meeting_asr, desktop?.meeting_summary];
+  return status.parts.some(x => x.installed && picks.includes(x.part.id));
+}
 async function loadAi() {
   let s; try { s = await invoke('ai_status'); } catch (e) { $('ai-status').textContent = message(e); return; }
   aiSeen = s;
   const r = s.recommend, byId = Object.fromEntries(s.parts.map(x => [x.part.id, x]));
   const anyBusy = s.parts.some(x => x.progress?.state === 'downloading') || !!pkgRunning;
+  const packages = byId['speech-engine'] ? BUNDLES : PACKAGES;
   const card = p => {
     const items = pkgIds(p).map(id => byId[id]).filter(Boolean), missing = items.filter(x => !x.installed), m = byId[p.model];
     // Engines are shared by every package of a kind, so only the package being installed (or whose model is downloading) is busy.
-    const busy = pkgRunning ? pkgRunning === p.key : m?.progress?.state === 'downloading';
-    const total = items.reduce((n, x) => n + x.part.size, 0);
-    const got = items.reduce((n, x) => n + (x.installed ? x.part.size : x.progress?.state === 'downloading' ? x.progress.got : 0), 0);
+    const busy = pkgRunning ? pkgRunning === p : m?.progress?.state === 'downloading';
+    const total = items.reduce((n, x) => n + (x.progress?.total || x.part.size), 0);
+    const got = items.reduce((n, x) => n + (x.installed ? (x.progress?.total || x.part.size) : x.progress?.state === 'downloading' ? x.progress.got : 0), 0);
     const el = document.createElement('div'); el.className = 'row pkg-card'; el.dataset.find = 'meeting ' + p.group + ' ' + p.key.toLowerCase() + ' ' + (m?.part.name || '').toLowerCase();
     // Every card has the same parts in the same places, so nothing shifts while one downloads.
+    const active = p.summary ? desktop?.meeting_package === p.key : p.single && !missing.length && s.selected?.[p.group] === p.model;
     const head = document.createElement('div'); head.className = 'pkg-head';
     const name = document.createElement('strong'); name.textContent = p.key; head.append(name);
     if (p.model === r[p.group]) { const rec = document.createElement('span'); rec.className = 'pkg-rec'; rec.textContent = 'Recommended'; head.append(rec); }
-    const what = document.createElement('small'); what.className = 'pkg-model'; what.textContent = m?.part.name || p.model;
-    const note = document.createElement('small'); note.className = 'pkg-note'; note.textContent = m?.part.detail || '';
+    const what = document.createElement('small'); what.className = 'pkg-model'; what.textContent = p.single ? (p.group === 'summary' ? 'Local summary' : 'Local transcript') : p.summary ? [m.part.name, byId[p.summary].part.name].join(' + ') : m?.part.name || p.model;
+    const note = document.createElement('small'); note.className = 'pkg-note'; note.textContent = p.summary ? (active ? 'In use' : 'Transcript and summary') : m?.part.detail || '';
     const size = document.createElement('span'); size.className = 'pkg-size'; size.textContent = gbOf(total);
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'button';
     btn.textContent = busy ? 'Cancel' : missing.length ? 'Install' : 'Remove';
     // Progress fills the button itself, so the card keeps its height while downloading.
     if (busy) { const pct = Math.round(100 * got / Math.max(1, total)); btn.classList.add('progress'); btn.style.setProperty('--p', pct + '%'); const n = document.createElement('b'); n.textContent = pct + '%'; btn.append(n); }
-    btn.disabled = anyBusy && !busy;
+    const bundleLocked = p.summary && missing.length > 0 && hasIndividualModels(s);
+    btn.disabled = (anyBusy && !busy) || (bundleLocked && !busy);
+    if (bundleLocked) btn.title = 'Remove individual models to install a package.';
     btn.onclick = () => runPackage(p);
-    const foot = document.createElement('div'); foot.className = 'pkg-foot'; foot.append(size, btn);
+    const foot = document.createElement('div'); foot.className = 'pkg-foot'; foot.append(size);
+    const grouped = p.summary || p.single;
+    const actions = grouped ? document.createElement('div') : foot;
+    if (grouped) { actions.className = 'pkg-actions'; foot.append(actions); }
+    if (grouped && !missing.length && !active) {
+      const use = document.createElement('button'); use.type = 'button'; use.className = 'button'; use.textContent = 'Use';
+      use.disabled = anyBusy; use.onclick = async () => { await saveDesktop(activateModel(p)); await loadAi(); };
+      actions.append(use);
+    }
+    actions.append(btn);
     el.append(head, what, note, foot);
     el.classList.toggle('on', missing.length === 0);
     return el;
   };
-  $('pkgs').replaceChildren(...PACKAGES.filter(p => p.group === 'transcript').map(card));
-  $('pkgs-sum').replaceChildren(...PACKAGES.filter(p => p.group === 'summary').map(card));
+  $('meeting-bundles').hidden = !byId['speech-engine'];
+  $('meeting-individual').hidden = !byId['speech-engine'];
+  for (const [id, group] of [['individual-asr','transcript'],['individual-summary','summary']]) {
+    $(id).replaceChildren(...SINGLE.filter(p => byId['speech-engine'] && p.group === group).map(card));
+  }
+  showMeetingTiming();
+  $('meeting-legacy').hidden = !!byId['speech-engine'];
+  $('pkgs-bundles').replaceChildren(...packages.filter(p => p.summary).map(card));
+  $('pkgs').replaceChildren(...packages.filter(p => !p.summary && p.group === 'transcript').map(card));
+  $('pkgs-sum').replaceChildren(...packages.filter(p => !p.summary && p.group === 'summary').map(card));
   // Local AI is on exactly while something of it is installed.
   const any = s.parts.some(x => x.installed);
   if (desktop && !desktopBusy && any !== !!desktop.feature_local_ai) saveDesktop({ feature_local_ai: any });
   // The recorder was just switched on: its transcript comes with it.
   if (autoTranscript) {
     autoTranscript = false;
-    const has = PACKAGES.some(p => p.group === 'transcript' && byId[p.model]?.installed);
+    const has = packages.some(p => p.group === 'transcript' && byId[p.model]?.installed);
     const want = PACKAGES.find(p => p.group === 'transcript' && p.model === r.transcript) || PACKAGES[0];
-    if (!has && !anyBusy) runPackage(want);
+    if (!has && !anyBusy && !byId['speech-engine']) runPackage(want);
   }
 }
+$('individual-model-switch').onclick = e => {
+  const button = e.target.closest('button[data-v]');
+  if (!button) return;
+  const group = button.dataset.v;
+  setSeg($('individual-model-switch'), group);
+  $('individual-asr').hidden = group !== 'transcript';
+  $('individual-summary').hidden = group !== 'summary';
+};
+$('meeting-source').onclick = e => {
+  const b = e.target.closest('button[data-v]');
+  if (b && !b.disabled && !desktopBusy) saveDesktop({meeting_source:b.dataset.v});
+};
+$('cloud-audio').onchange = () => saveDesktop({meeting_cloud_audio:$('cloud-audio').checked,meeting_cloud_target:cloud?.audio_target || ''});
+$('speech-service').onclick = e => {
+  const b=e.target.closest('button[data-v]');
+  if (b && !desktopBusy) saveDesktop({meeting_speech_service:b.dataset.v,meeting_cloud_audio:false,meeting_cloud_target:''});
+};
+$('speech-model').onchange = () => saveDesktop({meeting_speech_model:$('speech-model').value.trim(),meeting_cloud_audio:false,meeting_cloud_target:''});
+$('meeting-timing').onclick = async e => {
+  const button = e.target.closest('button[data-v]');
+  if (button && !desktopBusy) await saveDesktop({meeting_realtime:button.dataset.v === 'live'});
+};
 async function runPackage(p) {
   if (!aiSeen) return;
   const items = pkgIds(p).map(id => aiSeen.parts.find(x => x.part.id === id)).filter(Boolean);
+  if (p.summary && items.some(x => !x.installed) && hasIndividualModels(aiSeen) && !pkgRunning) return;
   $('ai-status').textContent = '';
   if (pkgRunning || items.some(x => x.progress?.state === 'downloading')) { pkgCancel = true; for (const x of items) if (x.progress?.state === 'downloading') invoke('ai_cancel_download', { id: x.part.id }).catch(() => {}); return; }
   const missing = items.filter(x => !x.installed);
   try {
     if (!missing.length) {
-      const stay = id => PACKAGES.some(o => o !== p && pkgIds(o).includes(id) && aiSeen.parts.find(x => x.part.id === o.model)?.installed);
-      for (const x of items) if (!stay(x.part.id)) await invoke('ai_remove', { id: x.part.id });
+      const stay = id => (p.summary ? BUNDLES : PACKAGES).some(o => o !== p && pkgIds(o).includes(id) &&
+        (o.summary ? (o.model !== p.model && aiSeen.parts.some(x => x.part.id === o.model && x.installed)) :
+          (o.model !== id && aiSeen.parts.some(x => x.part.id === o.model && x.installed))));
+      const removed = [p.model, p.summary];
+      const needed = id => p.single || p.summary
+        ? SINGLE.some(o => !removed.includes(o.model) && aiSeen.parts.some(x => x.part.id === o.model && x.installed) && pkgIds(o).includes(id))
+        : stay(id);
+      for (const x of items) if (!needed(x.part.id)) await invoke('ai_remove', { id: x.part.id });
+      if (p.summary || p.single) {
+        const prefs = {};
+        const bundle = BUNDLES.find(b => b.key === desktop?.meeting_package);
+        if (bundle && [bundle.model,bundle.summary].some(id => removed.includes(id))) prefs.meeting_package = '';
+        if (removed.includes(desktop?.meeting_asr)) prefs.meeting_asr = '';
+        if (removed.includes(desktop?.meeting_summary)) prefs.meeting_summary = '';
+        if (Object.keys(prefs).length) await saveDesktop(prefs);
+      }
     } else {
-      pkgRunning = p.key; pkgCancel = false; loadAi();
+      pkgRunning = p; pkgCancel = false; loadAi();
       for (const x of missing) { if (pkgCancel) break; const run = invoke('ai_download', { id: x.part.id }); setTimeout(loadAi, 300); await run; }
+      if ((p.summary || p.single) && !pkgCancel) await saveDesktop({...activateModel(p), feature_local_ai:true});
     }
   } catch (e) { if (!pkgCancel && !/cancel/i.test(message(e))) $('ai-status').textContent = message(e); }
   finally { pkgRunning = null; pkgCancel = false; loadAi(); }
 }
 // ---- Cloud AI summaries (src/cloud_ai.rs): off by default. The key goes to Windows' Credential Manager and never
 // comes back to this page; only "a key is saved" does.
-let cloud = null;
+let cloud = null, editingConnection = false, savingConnection = false;
 // The Model menu: the service's own list (Claude's, OpenAI's, or the models Ollama / LM Studio have), fetched once per
 // service, address and key. Other… (or a service without a list) switches to typing the name.
 let cloudModels = null, cloudModelsFor = '', cloudTyping = false;
 // Asking for the model list is also how a saved key is checked: a key the service turns down turns the field red.
 let cloudKeyBad = false;
+function showCloudSetup() {
+  if (!cloud) return;
+  const configured = cloud.provider === 'other' ? !!cloud.url : cloud.has_key;
+  const canPick = configured && !cloudKeyBad;
+  const compact = canPick && (cloud.has_key || cloud.ready) && !editingConnection;
+  $('cloud-credentials').hidden = compact;
+  $('cloud-account').hidden = !compact;
+  $('cloud-account-label').textContent = cloud.has_key ? 'API key saved' : 'Using server address';
+  $('cloud-save-key').textContent = cloud.has_key ? 'Save' : 'Connect';
+  const modelSet = compact && cloud.audio_ready && !!cloud.model;
+  $('cloud-current-model').textContent = modelSet ? cloud.model : '';
+  $('cloud-current-model').hidden = !modelSet;
+  $('cloud-model-field').hidden = !canPick || modelSet;
+  $('cloud-save-model').hidden = !canPick || $('cloud-model').hidden;
+  $('cloud-audio-row').hidden = !cloud.on || !canPick || !cloud.audio_ready;
+  $('speech-routing').hidden = !canPick || !cloud.ready;
+  const service = desktop?.meeting_speech_service || 'auto';
+  const labels = {auto:'Automatic', openai:'OpenAI', gemini:'Gemini', local:'Local', other:'Other', separate:'Separate API'};
+  $('speech-choice').textContent = !cloud.audio_ready && service === 'auto' ? 'Choose a source' : labels[service];
+}
+$('cloud-edit').onclick = () => {
+  editingConnection = true;
+  showCloudSetup();
+  $('cloud-key').focus();
+};
 function markKey() {
   const bad = cloudKeyBad && cloud.has_key, k = $('cloud-key');
   k.classList.toggle('bad', bad); k.setAttribute('aria-invalid', String(bad));
-  k.placeholder = bad ? 'Key not accepted' : cloud.has_key ? 'Saved. Type to replace' : { claude: 'sk-ant-…', openai: 'sk-…' }[cloud.provider] || 'Not needed for Ollama or LM Studio';
+  k.placeholder = bad ? 'Key not accepted' : cloud.has_key ? 'Saved. Type to replace' : { claude: 'sk-ant-…', openai: 'sk-…', gemini: 'Gemini API key' }[cloud.provider] || 'Not needed for Ollama or LM Studio';
 }
 $('cloud-key').addEventListener('input', () => $('cloud-key').classList.remove('bad'));
 async function loadModels(force) {
@@ -441,8 +572,26 @@ async function loadModels(force) {
   if (!force && cloudModelsFor === k) return drawModels();
   cloudModelsFor = k; cloudModels = null; cloudKeyBad = false; drawModels();
   $('cloud-model-refresh').classList.add('spin');
-  try { cloudModels = await invoke('cloud_ai_models'); }
-  catch (e) { cloudModels = []; cloudKeyBad = /did not accept the API key/.test(message(e)); } // no list: the field switches to typing the name
+  try {
+    const models = await invoke('cloud_ai_models');
+    if (cloudModelsFor !== k) return;
+    cloudModels = models;
+  } catch (e) {
+    if (cloudModelsFor !== k) return;
+    cloudModels = [];
+    cloudKeyBad = /did not accept the API key/.test(message(e));
+  }
+  if (cloud) {
+    const current = await invoke('cloud_ai_get');
+    if (cloudModelsFor !== k) return;
+    Object.assign(cloud,{audio_ready:current.audio_ready,audio_label:current.audio_label,audio_target:current.audio_target,audio_local:current.audio_local});
+    if (!current.model && cloudModels.length && ['openai','gemini'].includes(current.provider)) {
+      const standard = current.provider === 'gemini' ? cloudModels.find(m=>/^gemini-[\d.]+-flash$/.test(m)) : ['gpt-5.4-mini','gpt-4.1-mini','gpt-4o-mini'].find(m => cloudModels.includes(m))
+        || cloudModels.find(m => /^gpt-[0-9.]+-mini$/.test(m));
+      if (standard) await cloudSet({model:standard});
+    }
+    showMeetingTiming();
+  } // no list: the field switches to typing the name
   markKey();
   $('cloud-model-refresh').classList.remove('spin');
   drawModels();
@@ -450,6 +599,7 @@ async function loadModels(force) {
 function drawModels() {
   const list = cloudModels || [], typing = cloudTyping || (cloudModels !== null && !list.length);
   $('cloud-model').hidden = !typing; $('cloud-model-btn').hidden = typing;
+  showCloudSetup();
   $('cloud-model-name').textContent = cloud.model || (cloudModels === null && cloudModelsFor ? 'Loading…' : 'Pick a model');
   const menu = $('cloud-menu'), item = (text, cls, run) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; b.onclick = run; return b; };
   menu.replaceChildren(...list.map(m => { const b = item(m, '', () => { showModelMenu(false); cloudSet({ model: m }); }); b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(m === cloud.model)); return b; }));
@@ -465,13 +615,39 @@ $('cloud-menu').addEventListener('keydown', e => {
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
 });
 document.addEventListener('click', e => { if (!e.target.closest('.cloud-pick')) showModelMenu(false); });
+async function saveSpeech(remove) {
+  const status=$('speech-status'), verify=$('speech-verify'), discard=$('speech-remove');
+  verify.disabled=discard.disabled=true;
+  status.textContent=remove ? '' : 'Checking speech API…';
+  try {
+    const url=$('speech-url').value.trim();
+    if (!remove && !url) throw Error('Enter the speech API base URL.');
+    const s=await invoke('cloud_speech_setup',{url:remove?'':url,model:$('speech-id').value.trim(),key:$('speech-key').value.trim(),chat:$('speech-chat').checked});
+    drawCloud(s);status.textContent=remove?'Removed.':'Speech API verified.';
+  } catch(e) {status.textContent=message(e);}
+  finally {$('speech-key').value='';verify.disabled=discard.disabled=false;}
+}
+$('speech-verify').onclick=()=>saveSpeech(false);
+$('speech-remove').onclick=()=>saveSpeech(true);
 function drawCloud(s) {
-  if (cloud && s.provider !== cloud.provider) cloudTyping = false;
+  if (JSON.stringify(cloud?.speech_api)!==JSON.stringify(s.speech_api) || !cloud) {
+    $('speech-url').value=s.speech_api?.url || '';
+    $('speech-id').value=s.speech_api?.model || '';
+    $('speech-key').value='';
+    $('speech-chat').checked=s.speech_api?.provider==='audio-chat';
+    $('speech-remove').hidden=!s.speech_api;
+  }
+  const changed = !cloud || s.provider !== cloud.provider;
+  if (changed || !s.on) { editingConnection = false; cloudTyping = false; cloudKeyBad = false; $('speech-routing').open = false; showModelMenu(false); }
   cloud = s;
+  showCloudSetup();
+  showMeetingTiming();
   $('cloud-on').checked = s.on; $('cloud-more').hidden = !s.on;
   setSeg($('cloud-provider-seg'), s.provider);
   $('cloud-url-field').hidden = s.provider !== 'other';
-  $('cloud-url').value = s.url; $('cloud-model').value = s.model; $('cloud-key').value = '';
+  if (changed || document.activeElement !== $('cloud-url')) $('cloud-url').value = s.url;
+  if (changed || document.activeElement !== $('cloud-model')) $('cloud-model').value = s.model;
+  if (changed || !s.on) $('cloud-key').value = '';
   $('cloud-model').placeholder = s.provider === 'claude' ? 'claude-opus-5-5' : 'gpt-4.1-mini, llama3.1…';
   $('cloud-key-remove').hidden = !s.has_key;
   markKey();
@@ -483,16 +659,19 @@ function drawCloud(s) {
 async function loadCloud() { try { drawCloud(await invoke('cloud_ai_get')); } catch (e) { $('cloud-status').textContent = message(e); } }
 const cloudSet = async over => { try { drawCloud(await invoke('cloud_ai_set', { config: { on: cloud.on, provider: cloud.provider, model: cloud.model, url: cloud.url, ...over } })); } catch (e) { $('cloud-status').textContent = message(e); } };
 $('cloud-on').addEventListener('change', () => { if (cloud) cloudSet({ on: $('cloud-on').checked }); else $('cloud-on').checked = false; });
-$('cloud-provider-seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && cloud && b.dataset.v !== cloud.provider) cloudSet({ provider: b.dataset.v, model: b.dataset.v === 'claude' ? 'claude-opus-5-5' : '' }); };
+$('cloud-provider-seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && cloud && !savingConnection && b.dataset.v !== cloud.provider) cloudSet({ provider: b.dataset.v, model: b.dataset.v === 'claude' ? 'claude-opus-5-5' : '' }); };
 $('cloud-form').addEventListener('submit', async e => {
-  e.preventDefault(); if (!cloud) return;
+  e.preventDefault(); if (!cloud || savingConnection) return;
+  savingConnection = true; $('cloud-save-key').disabled = $('cloud-save-model').disabled = true;
+  const provider = cloud.provider, key = $('cloud-key').value.trim();
   try {
     const model = $('cloud-model').hidden ? cloud.model : $('cloud-model').value.trim();
     let s = await invoke('cloud_ai_set', { config: { on: cloud.on, provider: cloud.provider, model, url: $('cloud-url').value.trim() } });
-    const key = $('cloud-key').value.trim();
     if (key) { s = await invoke('cloud_ai_key', { provider: s.provider, key }); cloudModelsFor = ''; } // a new key is checked again
-    drawCloud(s);
+    if (cloud.provider !== provider) return;
+    editingConnection = false; $('cloud-key').value = ''; drawCloud(s);
   } catch (err) { $('cloud-key').value = ''; $('cloud-status').textContent = message(err); }
+  finally { savingConnection = false; $('cloud-save-key').disabled = $('cloud-save-model').disabled = false; }
 });
 $('cloud-key-remove').onclick = async () => { try { drawCloud(await invoke('cloud_ai_key', { provider: cloud.provider, key: '' })); } catch (e) { $('cloud-status').textContent = message(e); } };
 if (native) window.__TAURI__.event.listen('ai-progress', () => { if (!$('labs-meeting').hidden) loadAiSoon(); });
@@ -531,6 +710,9 @@ function chatApp(name) {
   for (const s of document.querySelectorAll('.chat-sec')) s.classList.toggle('on', s.id === 'chat-' + name);
 }
 document.querySelectorAll('.chat-app').forEach(b => b.onclick = () => chatApp(b.dataset.app));
+// How long the History tab keeps what was said (history.rs).
+invoke('history_keep').then(days => setSeg($('history-seg'), days)).catch(() => {});
+$('history-seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) invoke('history_set_keep', { days: Number(b.dataset.v) }).then(() => setSeg($('history-seg'), b.dataset.v)).catch(() => {}); };
 $('chat-apps').addEventListener('keydown', e => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   const all = [...document.querySelectorAll('.chat-app')], i = all.findIndex(b => b.classList.contains('on'));

@@ -30,6 +30,8 @@ mod chat_updates;
 mod telegram;
 mod lan_send;
 mod lan_receive;
+mod peer;
+mod folders;
 mod quick_share;
 mod share_cert;
 mod web_share;
@@ -62,7 +64,7 @@ type AppResult<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct ShelfFile { path: String, name: String, size: u64, directory: bool, available: bool }
+struct ShelfFile { path: String, name: String, size: u64, directory: bool, available: bool, #[serde(default)] count: u32 }
 struct Shelf(Mutex<Vec<ShelfFile>>);
 /// Files waiting in Send. Kept apart from the Tray (and only for this session): adding to one never shows up in the other.
 struct SendQueue(Mutex<Vec<ShelfFile>>);
@@ -139,7 +141,8 @@ fn push_files(files: &mut Vec<ShelfFile>, paths: Vec<PathBuf>, files_only: bool)
             if files_only && meta.is_dir() { continue; }
             let path_string = path.to_string_lossy().to_string();
             if files.iter().any(|f| f.path == path_string) { continue; }
-            files.push(ShelfFile { name: path.file_name().unwrap_or_default().to_string_lossy().to_string(), path: path_string, size: meta.len(), directory: meta.is_dir(), available: true });
+            let (size, count) = if meta.is_dir() { folders::contents(&path) } else { (meta.len(), 0) };
+            files.push(ShelfFile { name: path.file_name().unwrap_or_default().to_string_lossy().to_string(), path: path_string, size, directory: meta.is_dir(), available: true, count });
         }
     }
     files.len() - before
@@ -174,13 +177,13 @@ async fn shelf_list(app: tauri::AppHandle) -> AppResult<Vec<ShelfFile>> {
 fn send_add_paths(app: &tauri::AppHandle, paths: Vec<PathBuf>) -> AppResult<Vec<ShelfFile>> {
     let queue = app.state::<SendQueue>();
     let mut files = queue.0.lock().map_err(err)?;
-    push_files(&mut files, paths, true);
+    push_files(&mut files, paths, false);
     Ok(files.clone())
 }
 #[tauri::command]
 fn send_list(state: tauri::State<SendQueue>) -> AppResult<Vec<ShelfFile>> {
     let mut files = state.0.lock().map_err(err)?;
-    files.retain(|f| Path::new(&f.path).is_file());
+    files.retain(|f| Path::new(&f.path).exists());
     Ok(files.clone())
 }
 /// "Send to…" from the Tray: the file is copied into Send (it stays in the Tray).
@@ -467,7 +470,7 @@ fn main() {
         .manage(Shelf(Mutex::new(Vec::new())))
         .manage(SendQueue(Mutex::new(Vec::new())))
         .manage(WindowState(Mutex::new(Placement { expanded: false, top: 0, monitor: 0 })))
-        .invoke_handler(tauri::generate_handler![notices::notify_focus_complete, notices::sync_calendar_notices, notices::notice_ready, notices::notice_finished, notices::notice_clickable, lan_receive::receive_decide, desktop::finish_panel_hide, desktop::tray_hold, desktop::timer_alert, update::app_version, update::check_update, update::apply_update, uninstall::uninstall_kind, uninstall::uninstall_sora, desktop::set_shortcut_capture, focus::sync_windows_focus, desktop::desktop_preferences, desktop::set_desktop_preferences, desktop::notch_displays, web_share::web_share_start, web_share::web_share_reset, web_share::web_share_stop, web_share::web_share_prepare, web_share::web_share_state, web_share::web_share_decide, desktop::preview_notch_size, startup::startup_enabled, startup::set_startup, lan_send::send_scan, lan_send::send_lookup, lan_send::send_files, lan_send::send_file, send_list, send_add, send_remove, send_focus, convert::tray_convert, convert::tray_conversion_options, set_panel, monitors, window_visible, quit, shelf_list, send_pick, shelf_pick, shelf_remove, shelf_open, drag_out::shelf_drag, media_status, media_action, lyrics_pick, weather, city_search, place::auto_location, place::place_lookup, place::place_search,online_lyrics, file_thumbnail, media_source_icon, panes::open_settings, panes::window_close, panes::window_minimize, notch_ui::panel_ready, notch_ui::panel_close, notch_ui::panel_view, notch_ui::panel_tall, notch_ui::timer_deadline, history::app_marks, history::app_icon, history::history_list, whatsapp::wa_state, whatsapp::wa_link, whatsapp::wa_unlink, whatsapp::wa_send, whatsapp::chat_take_reply, whatsapp::chat_typing, telegram::tg_state, telegram::tg_submit, telegram::tg_sign_out, telegram::tg_send, chat_notices::notification_access_settings, history::history_set_enabled, history::history_remove, history::history_clear, board::board_list, board::board_clip_text, board::board_put_text, board::board_set_capture, board::board_keep, board::board_remove, board::board_clear, board::board_copy, board::board_image, board::board_save, board::board_share, board::board_open_link, board::board_ocr, board::board_app_icon, board_tools::board_link_preview, board_tools::board_open_terminal, desktop::take_open_tab, health::health_get, health::health_set, health::health_drank, health::health_undrank, quotes, market_search, sysmon::system_stats, steam::steam_games, steam::steam_cover, steam::steam_launch, steam::steam_running, desktop::labs_state, agents::agent_pending, agents::agent_ack, agents::agent_decide, agents::agent_open_terminal, agents::agents_state, agents::sora_exe, agents::agent_hooks, agents::agent_hooks_preview, agents::agent_hooks_set, agents::agent_capabilities, agents::agent_pipe_status, agents::agent_open_file, agent_usage::agent_usage, agent_extras::agent_folders, agent_extras::agent_pick_folder, agent_extras::agent_new_session, agent_extras::agent_launchers, agent_extras::agent_drop, agent_extras::agent_sounds_folder, agent_extras::agent_recap, agent_extras::agent_recap_seen, agent_extras::agent_recap_set, agent_extras::agent_recap_save, meeting::meeting_scan, meeting::meeting_start, meeting::meeting_stop, meeting::meeting_pause, meeting::meeting_state, meeting::meeting_list, meeting::meeting_delete, meeting::meeting_open, meeting::meeting_audio, meeting::meeting_rename, meeting::meeting_pick_folder, meeting::meeting_consent_seen, local_ai::ai_status, local_ai::ai_download, local_ai::ai_cancel_download, local_ai::ai_remove, local_ai::ai_transcribe, local_ai::ai_summarize, local_ai::ai_cancel, local_ai::ai_transcript, local_ai::ai_transcript_save, local_ai::ai_speaker_name, local_ai::ai_export, local_ai::ai_export_summary, local_ai::ai_copy_summary, local_ai::ai_copy, cloud_ai::cloud_ai_get, cloud_ai::cloud_ai_set, cloud_ai::cloud_ai_key, cloud_ai::cloud_ai_models, cloud_ai::cloud_ai_summarize])
+        .invoke_handler(tauri::generate_handler![notices::notify_focus_complete, notices::sync_calendar_notices, notices::notice_ready, notices::notice_finished, notices::notice_clickable, lan_receive::receive_decide, desktop::finish_panel_hide, desktop::tray_hold, desktop::timer_alert, update::app_version, update::check_update, update::apply_update, uninstall::uninstall_kind, uninstall::uninstall_sora, desktop::set_shortcut_capture, focus::sync_windows_focus, desktop::desktop_preferences, desktop::set_desktop_preferences, desktop::notch_displays, web_share::web_share_start, web_share::web_share_reset, web_share::web_share_add, web_share::web_share_open, web_share::web_share_stop, web_share::web_share_prepare, web_share::web_share_state, web_share::web_share_decide, peer::peer_state, peer::peer_enable, peer::peer_invite, peer::peer_add, peer::peer_confirm, peer::peer_remove, peer::peer_online, peer::peer_send, peer::peer_cancel, desktop::preview_notch_size, startup::startup_enabled, startup::set_startup, lan_send::send_scan, lan_send::send_lookup, lan_send::send_files, lan_send::send_file, send_list, send_add, send_remove, send_focus, convert::tray_convert, convert::tray_conversion_options, set_panel, monitors, window_visible, quit, shelf_list, send_pick, shelf_pick, shelf_remove, shelf_open, drag_out::shelf_drag, media_status, media_action, lyrics_pick, weather, city_search, place::auto_location, place::place_lookup, place::place_search,online_lyrics, file_thumbnail, media_source_icon, panes::open_settings, panes::window_close, panes::window_minimize, notch_ui::panel_ready, notch_ui::panel_close, notch_ui::panel_view, notch_ui::panel_tall, notch_ui::timer_deadline, history::app_marks, history::app_icon, history::history_list, whatsapp::wa_state, whatsapp::wa_link, whatsapp::wa_unlink, whatsapp::wa_send, whatsapp::chat_take_reply, whatsapp::chat_typing, telegram::tg_state, telegram::tg_submit, telegram::tg_sign_out, telegram::tg_send, chat_notices::notification_access_settings, history::history_set_enabled, history::history_remove, history::history_keep, history::history_set_keep, history::history_clear, board::board_list, board::board_clip_text, board::board_put_text, board::board_set_capture, board::board_keep, board::board_remove, board::board_clear, board::board_copy, board::board_image, board::board_save, board::board_share, board::board_open_link, board::board_ocr, board::board_app_icon, board_tools::board_link_preview, board_tools::board_open_terminal, desktop::take_open_tab, health::health_get, health::health_set, health::health_drank, health::health_undrank, quotes, market_search, sysmon::system_stats, steam::steam_games, steam::steam_cover, steam::steam_launch, steam::steam_running, desktop::labs_state, agents::agent_pending, agents::agent_ack, agents::agent_decide, agents::agent_open_terminal, agents::agents_state, agents::sora_exe, agents::agent_hooks, agents::agent_hooks_preview, agents::agent_hooks_set, agents::agent_capabilities, agents::agent_pipe_status, agents::agent_open_file, agent_usage::agent_usage, agent_extras::agent_folders, agent_extras::agent_pick_folder, agent_extras::agent_new_session, agent_extras::agent_launchers, agent_extras::agent_drop, agent_extras::agent_sounds_folder, agent_extras::agent_recap, agent_extras::agent_recap_seen, agent_extras::agent_recap_set, agent_extras::agent_recap_save, meeting::meeting_scan, meeting::meeting_start, meeting::meeting_stop, meeting::meeting_pause, meeting::meeting_state, meeting::meeting_tab_open, meeting::meeting_tab_cancel, meeting::meeting_list, meeting::meeting_delete, meeting::meeting_audio, meeting::meeting_share, meeting::meeting_share_show, meeting::meeting_share_drag, meeting::meeting_share_to, meeting::meeting_rename, meeting::meeting_pick_folder, meeting::meeting_consent_seen, local_ai::ai_status, local_ai::ai_download, local_ai::ai_cancel_download, local_ai::ai_remove, local_ai::ai_transcribe, local_ai::ai_summarize, local_ai::ai_cancel, local_ai::ai_transcript, local_ai::ai_transcript_save, local_ai::ai_speaker_name, local_ai::ai_export, local_ai::ai_export_summary, local_ai::ai_copy_summary, local_ai::ai_copy, cloud_ai::cloud_speech_setup, cloud_ai::cloud_ai_get, cloud_ai::cloud_ai_set, cloud_ai::cloud_ai_key, cloud_ai::cloud_ai_models, cloud_ai::cloud_ai_resume, cloud_ai::cloud_ai_summarize])
         .setup(|app| {
             notices::start(app.handle())?;
             board::start(app.handle());
@@ -482,7 +485,10 @@ fn main() {
             }
             app.manage(lan_send::Network::new()?);
             lan_receive::start(app.handle());
+            peer::start(app.handle());
             desktop::start(app.handle())?;
+            meeting::recover_on_start(app.handle());
+            agents::first_run(app.handle());
             agents::start(app.handle());
             if !STORE { whatsapp::start(app.handle()); telegram::start(app.handle()); chat_updates::start(app.handle()); }
             if notch_ui::enabled() { notch_ui::start(app.handle()); }
@@ -492,14 +498,12 @@ fn main() {
             let menu = tauri::menu::Menu::with_items(app, &[
                 &tauri::menu::MenuItem::with_id(app, "open", "Open Sora", true, None::<&str>)?,
                 &tauri::menu::MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
-                &tauri::menu::MenuItem::with_id(app, "collapse", "Collapse", cfg!(win), None::<&str>)?,
+                &tauri::menu::MenuItem::with_id(app, "restart", "Restart", true, None::<&str>)?,
                 &tauri::menu::PredefinedMenuItem::separator(app)?,
                 &tauri::menu::MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
             ])?;
-            // macOS: the face's eyes as a template image, which the menu bar tints for light, dark and selected.
-            let (tray_icon, template): (&[u8], bool) = if cfg!(win) { (include_bytes!("../icons/icon.png"), false) } else { (include_bytes!("../icons/tray-mac.png"), true) };
-            let tray = tauri::tray::TrayIconBuilder::new().icon(tauri::image::Image::from_bytes(tray_icon)?).icon_as_template(template).menu(&menu)
-                .on_menu_event(|app, event| { if event.id.as_ref() == "quit" { quit(app.clone()); } else if event.id.as_ref() == "open" { desktop::reveal(app); } else if event.id.as_ref() == "settings" { let app = app.clone(); tauri::async_runtime::spawn(async move { let _ = panes::open_settings(app, None).await; }); } else if let Some(w) = app.get_webview_window("main") { let _ = w.emit("panel-request", false); } }).build(app)?;
+            let tray = tauri::tray::TrayIconBuilder::with_id("sora").icon(tauri::image::Image::from_bytes(platform::tray_icon())?).icon_as_template(!cfg!(win)).tooltip("Sora").menu(&menu)
+                .on_menu_event(|app, event| { if event.id.as_ref() == "quit" { quit(app.clone()); } else if event.id.as_ref() == "open" { desktop::reveal(app); } else if event.id.as_ref() == "settings" { let app = app.clone(); tauri::async_runtime::spawn(async move { let _ = panes::open_settings(app, None).await; }); } else if event.id.as_ref() == "restart" { focus::stop_owned(&app.state::<focus::FocusState>()); app.request_restart(); } }).build(app)?;
             tray.set_visible(platform::TRAY_VISIBLE)?;
             // macOS: Sora lives in the menu bar (its icon there), not in the Dock. tao starts every app as a regular one,
             // which undoes Info.plist's LSUIElement, so it is set here.
@@ -510,7 +514,10 @@ fn main() {
         .on_window_event(|window, event| {
             if window.label() != "main" && window.label() != "panel" { return; }
             if let tauri::WindowEvent::DragDrop(event) = event {
-                if window.app_handle().state::<drag_out::Outgoing>().0.load(std::sync::atomic::Ordering::SeqCst) { return; }
+                // Files being dragged out of Sora's own tray: the page still follows the pointer (resting on Send opens it),
+                // but nothing counts as arriving.
+                if window.app_handle().state::<drag_out::Outgoing>().0.load(std::sync::atomic::Ordering::SeqCst)
+                    && !matches!(event, tauri::DragDropEvent::Over { .. } | tauri::DragDropEvent::Leave) { return; }
                 match event {
                     tauri::DragDropEvent::Enter { .. } => { let _ = window.emit("shelf-hover", true); },
                     tauri::DragDropEvent::Over { position } => { let _ = window.emit("drag-position", (position.x, position.y)); },

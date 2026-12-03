@@ -81,6 +81,8 @@
 #notch .lb-pill{height:20px;padding:0 8px;border-radius:10px;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center}
 #notch .lb-pill.rec{background:#ff453a;color:#fff;animation:lb-blink 1.6s ease-in-out infinite}
 #notch .lb-pill.paused{background:#3a3a3c;color:#d8d8de;animation:none}
+/* The recording state sits beside the clock; even padding keeps its word centred (the shared pill is made for an icon). */
+#notch .lb-call .lb-pill.rec{height:20px;padding:0 9px;border-radius:10px;justify-content:center;font-size:10.5px;font-weight:700;letter-spacing:.04em;flex:none}
 #notch .lb-time{font-size:24px;font-weight:600;color:#fff;font-variant-numeric:tabular-nums;line-height:28px}
 /* the live sound: bars grow from the middle */
 #notch .lb-wave{flex:1;min-width:0;height:44px;display:flex;align-items:center;gap:3px}
@@ -196,7 +198,7 @@
 #notch .ai-orbit{position:relative;width:96px;height:96px;flex:none;margin-left:14px;border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff14}
 #notch .ai-orbit::before{content:'';position:absolute;inset:22px;border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff0c}
 #notch .ai-orbit .lb-mark{--s:34px;position:absolute;border-radius:10px;box-shadow:0 0 0 3px #141416}
-#notch .ai-orbit .lb-mark:nth-child(1){left:31px;top:-12px}
+#notch .ai-orbit .lb-mark:nth-child(1){left:31px;top:-16px}
 #notch .ai-orbit .lb-mark:nth-child(2){left:-10px;top:54px}
 #notch .ai-orbit .lb-mark:nth-child(3){right:-10px;top:54px}
 /* The idle splash: the orbit grows in, the marks pop in one after another, then all drift slowly round (marks stay upright). */
@@ -211,11 +213,9 @@
 @keyframes ai-mark-in{from{scale:.3;opacity:0}}
 #notch #agents .ai-empty-text .ai-actions{justify-content:flex-start;flex-wrap:wrap;margin-top:8px}
 /* The sheets (new session, weekly recap): more air between their rows. */
-#notch #agents .ai-card[data-kind=new] .ai-body,#notch #agents .ai-card[data-kind=recap] .ai-body{gap:12px}
+#notch #agents .ai-card[data-kind=new] .ai-body{gap:12px}
 #notch #agents .ai-sheet-head{display:flex;align-items:center;gap:16px;min-width:0}
 #notch #agents .ai-sheet-head .ai-folders{flex-wrap:nowrap;overflow:hidden;min-width:0}
-#notch #agents .ai-card[data-kind=recap] .ai-recap{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px 16px}
-#notch #agents .ai-card[data-kind=recap] .ai-recap b{font-size:16px}
 #notch .ai-empty-text{display:flex;flex-direction:column;gap:4px;min-width:0}
 #notch .ai-changes{display:flex;flex-direction:column;gap:2px;padding:4px 2px}
 #notch .ai-change{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;border-radius:8px;text-align:left;font-size:11.5px;color:#d8d8de}
@@ -284,3 +284,126 @@
 @keyframes lb-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){#notch .lb-radar .sweep{animation:none}}
 
+
+.lb-caption { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lb-caption:empty { display: none; }
+
+/* The weekly recap in its taller panel. */
+#notch #agents .ai-card[data-kind=recap] .ai-body{gap:11px}
+#notch #agents .ai-card[data-kind=recap] .ai-sheet-title{font-size:16.5px}
+#notch #agents .ai-card[data-kind=recap] .ai-sheet-title small{font-size:12px;margin-left:9px}
+#notch #agents .ai-recap-tab{height:24px;padding:0 12px;border-radius:12px;font-size:12px;line-height:24px}
+#notch #agents .ai-recap{gap:10px;grid-auto-rows:63px}
+#notch #agents .ai-recap-pages{align-items:flex-start;height:136px;overflow-y:hidden}
+#notch #agents .ai-recap div{padding:0 15px;gap:2px;border-radius:13px}
+#notch #agents .ai-card[data-kind=recap] .ai-recap b{font-size:21px;line-height:25px}
+#notch #agents .ai-recap small{font-size:12px}
+/* The activity grid and its key under it, right. */
+#notch #agents .ai-heat{gap:10px}
+#notch #agents .ai-heat-fit{flex:none;width:100%;overflow:hidden}
+#notch #agents .ai-heat-screen{display:flex;flex-direction:column;width:max-content;transform-origin:0 0}
+#notch #agents .ai-heat-screen small{white-space:nowrap;font-size:calc(10px * var(--scale));line-height:calc(12px * var(--scale))}
+#notch #agents .ai-heat-screen i{border-radius:2px}
+#notch #agents .ai-recap-line.keyed{display:flex;align-items:center;gap:18px}
+#notch #agents .ai-heat-key{display:flex;align-items:center;gap:3px;font-size:10px;line-height:12px;color:var(--ink-2)}
+#notch #agents .ai-heat-key span{width:9px;height:9px;border-radius:2px;background:#1f1f22}
+#notch #agents .ai-heat-key span:first-of-type{margin-left:3px}
+#notch #agents .ai-heat-key span:last-of-type{margin-right:3px}
+#notch #agents .ai-heat-key span[data-level="1"]{background:#173a63}
+#notch #agents .ai-heat-key span[data-level="2"]{background:#215691}
+#notch #agents .ai-heat-key span[data-level="3"]{background:#3478c6}
+#notch #agents .ai-heat-key span[data-level="4"]{background:#6fb0ff}
+#notch #agents .ai-recap-line{font-size:11.5px;line-height:14px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+#notch #agents .ai-card[data-kind=recap] .ai-btn{height:28px;padding:0 12px;border-radius:14px;font-size:12.5px}
+/* The idle card: a larger app name and Record label, a little room after the button. */
+#notch .lb-call:not(.live)>.lb-row:first-child .lb-name{font-size:18.5px;line-height:24px}
+#notch .lb-call:not(.live)>.lb-row:first-child .lb-sub{font-size:13.5px;line-height:18px}
+#notch .lb-call .lb-acts .lb-who{margin-left:5px;gap:1px}
+#notch .lb-call .lb-acts .lb-rec-label{font-size:16px;line-height:21px}
+#notch .lb-call .lb-acts .lb-hint{font-size:13px;line-height:18px}
+/* The reminder that takes the card's top after the first press on Record. */
+#notch .lb-say{display:flex;flex-direction:column;justify-content:center;flex:none;position:relative;top:7px;padding-left:2px}
+#notch .lb-quiet{visibility:hidden}
+#notch .lb-say small{font-size:10px;line-height:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#dec9b5;margin-bottom:7px}
+#notch .lb-say b{font-size:21px;line-height:27px;font-weight:600;color:#fff;letter-spacing:-.01em}
+#notch .lb-say span{font-size:13.5px;line-height:19px;color:#8e8e93}
+/* Encrypted recordings. */
+#notch .lb-name-row{gap:8px}
+#notch .lb-enc{flex:none;padding:1px 8px;border:1px solid #dec9b566;border-radius:99px;color:#dec9b5;font-size:10px;font-weight:500;line-height:15px}
+#notch .lb-lock svg{width:13px;height:13px}
+/* Share. */
+#notch .lb-share-cols{flex:1;min-height:0;display:grid;grid-template-columns:1fr 250px;gap:12px}
+#notch .lb-share-pick{display:flex;flex-direction:column;gap:6px;padding:8px}
+#notch .lb-kinds{display:flex;flex-direction:column;gap:4px}
+#notch .lb-kind{display:flex;align-items:center;gap:12px;width:100%;padding:7px 12px;border-radius:12px;background:none;box-shadow:inset 0 0 0 1px transparent;color:#f4f4f6;text-align:left}
+#notch .lb-kind:hover:not(:disabled){background:#ffffff0c}
+#notch .lb-kind.on{background:#4f9dff14;box-shadow:inset 0 0 0 1px #4f9dff8c}
+#notch .lb-kind.on>.lb-glyph{color:#4f9dff}
+#notch .lb-kind:disabled{opacity:.4}
+#notch .lb-kind-text{flex:1;min-width:0;display:flex;flex-direction:column}
+#notch .lb-kind-text b{font-size:13px;font-weight:600}
+#notch .lb-kind-text span{font-size:11px;color:#8e8e93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#notch .lb-tick{flex:none;width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #48484e;display:grid;place-items:center}
+#notch .lb-tick svg{width:12px;height:12px;fill:none;stroke:#fff;stroke-width:3;opacity:0}
+#notch .lb-kind.on .lb-tick{background:#4f9dff;box-shadow:none}
+#notch .lb-kind.on .lb-tick svg{opacity:1}
+#notch .lb-lockrow{margin-top:auto;gap:10px;min-height:42px;padding:8px 6px 0;border-top:1px solid #ffffff12}
+#notch .lb-lock-label{font-size:12px;color:#d1d1d6}
+#notch .lb-switch-btn{flex:none;width:34px;height:20px;border-radius:10px;background:#2c2c2f;position:relative;padding:0}
+#notch .lb-switch-btn::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .18s}
+#notch .lb-switch-btn.on{background:#4f9dff}
+#notch .lb-switch-btn.on::after{left:17px}
+#notch .lb-pass{display:flex;align-items:center;width:190px;height:32px;padding:0 3px 0 12px;border-radius:16px;background:#000;box-shadow:inset 0 0 0 1px #26262a}
+#notch .lb-pass:focus-within{box-shadow:inset 0 0 0 1px #4f9dff}
+#notch .lb-pass input{flex:1;min-width:0;border:0;outline:0;background:none;color:#f4f4f6;font:inherit;font-size:12px}
+#notch .lb-pass input::placeholder{color:#6e6e73}
+#notch .lb-pass .lb-peek{width:26px;height:26px;color:#8e8e93}
+#notch .lb-share-out{display:flex;flex-direction:column;gap:8px;padding:10px}
+#notch .lb-tile{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:14px;text-align:center;padding:6px}
+#notch .lb-tile.done{box-shadow:inset 0 0 0 1px #4f9dff8c;background:#4f9dff0f}
+#notch .lb-tile b{max-width:100%;font-size:13px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#notch .lb-tile>span{font-size:11px;color:#8e8e93}
+#notch .lb-stack{display:flex;margin-bottom:4px}
+#notch .lb-doc{position:relative;width:42px;height:52px;border-radius:8px;background:#f2f2f3;color:#17171a;display:grid;place-items:end center;padding-bottom:7px;font-size:10px;font-weight:600;box-shadow:0 3px 10px #0008}
+#notch .lb-doc+.lb-doc{margin-left:-8px}
+#notch .lb-stack .lb-doc:first-child:not(:only-child){transform:rotate(-7deg)}
+#notch .lb-stack .lb-doc:nth-child(3){transform:rotate(7deg)}
+#notch .lb-doc-lock{position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:50%;background:#4f9dff;display:grid;place-items:center;color:#fff}
+#notch .lb-doc-lock svg{width:12px;height:12px}
+#notch .lb-wide{width:100%;justify-content:center;height:34px;border-radius:17px}
+#notch .lb-save:not(:disabled),#notch .lb-save:hover:not(:disabled){background:#4f9dff;color:#fff}
+#notch .lb-save:hover:not(:disabled){background:#3d8ef5}
+/* A fixed line, filled or empty, so the cards above never change height. */
+#notch .lb-share-note{flex:none;margin:0;height:17px;line-height:17px;font-size:11px;color:#8e8e93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Share and Show in folder: a quieter hover than other ghost buttons. */
+#notch .lb-detail .lb-head .lb-ghost:hover,#notch .lb-share .lb-wide.lb-ghost:hover{background:#ffffff15}
+#notch .lb-share .lb-wide.lb-ghost:hover{background:#ffffff0b}
+/* One header for a recording and its Share screen: same height, same title size as the front card. */
+#notch .lb-detail .lb-head{height:40px}
+#notch .lb-detail .lb-head .lb-who{gap:0;justify-content:center}
+#notch .lb-detail .lb-head .lb-title{font-size:18.5px;line-height:21px}
+#notch .lb-detail .lb-head .lb-sub{line-height:15px}
+#notch .lb-call.live .lb-stop{width:48px;height:48px;border-radius:50%;flex:none}
+/* Same side edges as the summary and transcript, which sit 2px inside their scroll area. */
+#notch .lb-share .lb-share-cols,#notch .lb-share .lb-share-note{margin-left:2px;margin-right:2px}
+/* Bigger file cards with the words lower; a saved tile can be picked up. */
+#notch .lb-share .lb-doc{width:58px;height:72px;border-radius:11px;padding-bottom:10px;font-size:12.5px}
+#notch .lb-share .lb-doc+.lb-doc{margin-left:-10px}
+#notch .lb-share .lb-doc-lock{width:26px;height:26px;right:-8px;bottom:-8px}
+#notch .lb-share .lb-doc-lock svg{width:15px;height:15px}
+#notch .lb-share .lb-stack{margin-bottom:18px}
+#notch .lb-share .lb-tile.done{cursor:grab;touch-action:none;user-select:none}
+#notch .lb-share .lb-tile.done:active{cursor:grabbing}
+/* Recording, seen from any tab: a dot on the Meeting tab. */
+nav [data-tab=meeting].recording{position:relative}
+nav [data-tab=meeting].recording::after{content:'';position:absolute;top:5px;right:11px;width:7px;height:7px;border-radius:50%;background:#ff453a;box-shadow:0 0 0 2px #000}
+/* Cards are moved by labs.js (moveCards); one that is leaving sits outside the layout. */
+#notch .lb-share .lb-tile{position:relative}
+#notch .lb-share .lb-doc.out{position:absolute;margin:0;pointer-events:none}
+
+/* Two agents or more: under the switcher, plan usage is two rows high (28 px each) and scrolls for the rest, so the
+   panel keeps its normal height. */
+#notch #agents .ai-switch{padding-top:0}
+#notch #agents .ai-switch+.ai-usage{margin-top:2px;padding-top:0;padding-bottom:0;max-height:80px;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+#notch #agents .ai-switch+.ai-usage h3{position:sticky;top:0;z-index:1;margin:0;padding:3px 6px;background:#050506}
+#notch #agents .ai-switch+.ai-usage h3::after{content:attr(data-more);float:right;font-weight:500;color:#6e6e73}

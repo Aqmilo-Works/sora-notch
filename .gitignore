@@ -22,3 +22,6 @@ tg-api.txt
 /tools/mac-check/*.exe
 website/tg-key.json
 **/tg-key.json
+
+# Built helpers: build from source, never committed.
+/whatsapp/*.exe

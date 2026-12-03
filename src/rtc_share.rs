@@ -78,10 +78,10 @@ fn stun_remote_ufrag(b: &[u8], ours: &str) -> Option<String> {
     None
 }
 
-struct Down { idx: usize, file: File, left: u64 }
+struct Down { idx: usize, name: String, file: File, left: u64 }
 struct Up { slot: usize, file: File, path: PathBuf, name: String, left: u64, len: u64, before: u64, total: u64, last: Instant }
 /// One phone (or computer) that opened the page.
-struct Peer { rtc: Rtc, cid: Option<ChannelId>, open: bool, hello: bool, name: String, sid: String, outbox: VecDeque<(bool, Vec<u8>)>, down: Option<Down>, up: Option<Up>, offered: Option<String>, told: bool }
+struct Peer { rtc: Rtc, cid: Option<ChannelId>, open: bool, hello: bool, name: String, sid: String, outbox: VecDeque<(bool, Vec<u8>)>, down: Option<Down>, up: Option<Up>, offered: Option<String>, told: bool, listed: usize, asked: usize }
 impl Peer {
     fn new(cert: &DtlsCert, creds: &IceCreds, local: std::net::SocketAddr, remote_ufrag: String) -> Option<Self> {
         let mut rtc = rtc_for(cert, creds);
@@ -97,10 +97,33 @@ impl Peer {
             d.start_sctp(false);
             d.create_data_channel(ChannelConfig { label: "sora".into(), negotiated: Some(0), ..Default::default() })
         };
-        Some(Self { rtc, cid: Some(cid), open: false, hello: false, name: String::new(), sid: String::new(), outbox: VecDeque::new(), down: None, up: None, offered: None, told: false })
+        Some(Self { rtc, cid: Some(cid), open: false, hello: false, name: String::new(), sid: String::new(), outbox: VecDeque::new(), down: None, up: None, offered: None, told: false, listed: 0, asked: 0 })
     }
     fn say(&mut self, v: serde_json::Value) { self.outbox.push_back((false, v.to_string().into_bytes())); }
     fn authed(&self, sh: &Shared) -> bool { !self.sid.is_empty() && authed(sh, &format!("sid={}", self.sid)) }
+    /// What this phone can fetch now.
+    fn list(&mut self, sh: &Shared, device: &str, upload: bool) {
+        let files = sh.files_for(&self.sid);
+        self.listed = files.len();
+        let files: Vec<serde_json::Value> = files.into_iter().map(|(name, size)| serde_json::json!({ "name": name, "size": size })).collect();
+        self.say(serde_json::json!({ "t": "in", "host": sh.host, "name": device, "files": files, "upload": upload }));
+    }
+    /// Keeps the phone's page in step: put out when its session has gone, a fresh list when the PC added a file.
+    fn follow(&mut self, sh: &Shared) {
+        if self.sid.is_empty() { return; }
+        if !self.authed(sh) { self.sid.clear(); self.down = None; self.drop_upload(sh); return self.say(serde_json::json!({ "t": "out" })); }
+        // Both ways run side by side: the page keeps sending and fetching while its list and the question change.
+        let waiting = sh.waiting(&self.sid);
+        if waiting.len() != self.asked {
+            self.asked = waiting.len();
+            let size: u64 = waiting.iter().map(|f| f.1).sum();
+            self.say(serde_json::json!({ "t": "ask", "n": waiting.len(), "name": waiting.first().map(|f| f.0.clone()), "size": size }));
+        }
+        if sh.files_for(&self.sid).len() != self.listed {
+            let upload = sh.state.lock().is_ok_and(|s| s.upload);
+            self.list(sh, &device_of(sh, &format!("sid={}", self.sid)), upload);
+        }
+    }
     /// An unfinished upload is removed and its place given back.
     fn drop_upload(&mut self, sh: &Shared) {
         if let Some(up) = self.up.take() {
@@ -128,18 +151,22 @@ fn on_message(p: &mut Peer, sh: &Shared, v: serde_json::Value) {
         if !p.hello { return; }
         let given = v["code"].as_str().unwrap_or("");
         let Ok(mut st) = sh.state.lock() else { return };
+        if st.closed { return p.say(serde_json::json!({ "t": "wrong" })); }
         if same(given, &st.code) {
+            st.closed = true;
             let sid = b64(&random(24));
             let device = unique_name(p.name.clone(), &st.sessions);
             st.sessions.push((sid.clone(), device.clone())); if st.sessions.len() > MAX_SESSIONS { st.sessions.remove(0); }
             st.started = Instant::now();
+            st.active.insert(sid.clone(), Instant::now());
+            // A page from before Accept / Decline says no version: files from the PC then go straight to its list.
+            if v["v"].as_u64().is_some_and(|n| n >= 2) { st.asks.insert(sid.clone()); }
             let upload = st.upload;
             drop(st);
             p.sid = sid;
             sh.say("connected", serde_json::json!({ "devices": sh.devices() }));
             sh.rotate_code();
-            let files: Vec<serde_json::Value> = sh.files.iter().map(|f| serde_json::json!({ "name": f.name, "size": f.size })).collect();
-            return p.say(serde_json::json!({ "t": "in", "host": sh.host, "name": device, "files": files, "upload": upload }));
+            return p.list(sh, &device, upload);
         }
         st.wrong += 1;
         let locked = st.wrong >= MAX_WRONG;
@@ -149,6 +176,7 @@ fn on_message(p: &mut Peer, sh: &Shared, v: serde_json::Value) {
         return p.say(serde_json::json!({ "t": "wrong" }));
     }
     if !p.authed(sh) { return p.say(serde_json::json!({ "t": "out" })); }
+    sh.touch(&p.sid);
     match kind {
         "name" => {
             let Some(name) = v["name"].as_str().and_then(clean_device_name) else { return };
@@ -162,11 +190,13 @@ fn on_message(p: &mut Peer, sh: &Shared, v: serde_json::Value) {
         }
         "get" => {
             if p.down.is_some() { return; }
-            let Some((idx, entry)) = v["i"].as_u64().and_then(|i| sh.files.get(i as usize).map(|e| (i as usize, e))) else { return };
-            let Some((file, len)) = File::open(&entry.path).ok().and_then(|f| { let m = f.metadata().ok()?; m.is_file().then(|| (f, m.len())) }) else { return p.say(serde_json::json!({ "t": "missing", "i": idx })) };
-            p.say(serde_json::json!({ "t": "file", "i": idx, "name": entry.name, "size": len }));
-            p.down = Some(Down { idx, file, left: len });
+            let Some((idx, (path, name))) = v["i"].as_u64().and_then(|i| sh.file_for(&p.sid, i as usize).map(|f| (i as usize, f))) else { return };
+            let Some((file, len)) = File::open(&path).ok().and_then(|f| { let m = f.metadata().ok()?; m.is_file().then(|| (f, m.len())) }) else { return p.say(serde_json::json!({ "t": "missing", "i": idx })) };
+            p.say(serde_json::json!({ "t": "file", "i": idx, "name": name, "size": len }));
+            p.down = Some(Down { idx, name, file, left: len });
         }
+        "bye" => sh.leave(&[p.sid.clone()]),
+        "take" => sh.take(&p.sid, v["n"].as_u64().unwrap_or(0) as usize, v["ok"].as_bool().unwrap_or(false)),
         "offer" => {
             let open = sh.state.lock().map_or(false, |s| s.upload && s.offer.as_ref().map_or(true, |o| o.verdict != Verdict::Pending));
             if !open { return p.say(serde_json::json!({ "t": "verdict", "ok": false })); }
@@ -175,7 +205,7 @@ fn on_message(p: &mut Peer, sh: &Shared, v: serde_json::Value) {
             let id = b64(&random(9));
             let device = device_of(sh, &format!("sid={}", p.sid));
             let view = OfferView { count: files.len(), total: files.iter().map(|f| f.1).sum(), names: files.iter().take(3).map(|f| f.0.clone()).collect(), device: device.clone() };
-            if let Ok(mut st) = sh.state.lock() { st.offer = Some(Offer { id: id.clone(), claimed: vec![false; files.len()], files, done: 0, bytes_done: 0, device, verdict: Verdict::Pending, at: Instant::now() }); }
+            if let Ok(mut st) = sh.state.lock() { st.offer = Some(Offer { sid: p.sid.clone(), id: id.clone(), claimed: vec![false; files.len()], files, done: 0, bytes_done: 0, device, verdict: Verdict::Pending, at: Instant::now() }); }
             p.offered = Some(id);
             p.told = false;
             sh.say("offer", serde_json::json!({ "offer": view }));
@@ -203,6 +233,7 @@ fn on_message(p: &mut Peer, sh: &Shared, v: serde_json::Value) {
 }
 /// A chunk of the file the phone is sending.
 fn on_bytes(p: &mut Peer, sh: &Shared, data: &[u8]) {
+    sh.touch(&p.sid);
     let Some(up) = p.up.as_mut() else { return };
     if data.len() as u64 > up.left || up.file.write_all(data).is_err() { p.drop_upload(sh); return p.say(serde_json::json!({ "t": "refused" })); }
     up.left -= data.len() as u64;
@@ -215,10 +246,11 @@ fn on_bytes(p: &mut Peer, sh: &Shared, data: &[u8]) {
     drop(up.file);
     if !sh.alive() { let _ = std::fs::remove_file(&up.path); return; }
     let finished = sh.state.lock().map_or(false, |mut s| s.offer.as_mut().map_or(false, |o| { o.done += 1; o.bytes_done += up.len; o.done == o.files.len() }));
+    if let Ok(mut s) = sh.state.lock() { let entry = (p.sid.clone(), up.path.file_name().map_or(up.name.clone(), |n| n.to_string_lossy().into_owned())); s.received.push(entry); }
     sh.say("progress", serde_json::json!({ "done": done, "total": up.total, "name": up.name }));
     sh.say("uploaded", serde_json::json!({ "name": up.path.file_name().map_or(up.name.clone(), |n| n.to_string_lossy().into_owned()) }));
     p.say(serde_json::json!({ "t": "saved" }));
-    if finished { sh.rotate(); }
+    if finished { sh.say("received", serde_json::json!({})); }
 }
 
 /// Sends what waits (messages first), then more of the file being downloaded while the channel has room.
@@ -232,7 +264,8 @@ fn pump(p: &mut Peer, sh: &Shared) {
         }
         let mut buf = vec![0u8; CHUNK];
         while let Some(d) = p.down.as_mut() {
-            if d.left == 0 { finished = p.down.take().map(|d| d.idx); break; }
+            if d.left == 0 { finished = p.down.take().map(|d| (d.idx, d.name)); break; }
+            sh.touch(&p.sid);
             if ch.buffered_amount() >= HIGH_WATER { break; }
             let n = match d.file.read(&mut buf[..CHUNK.min(d.left as usize)]) { Ok(n) if n > 0 => n, _ => { p.down = None; p.outbox.push_back((false, serde_json::json!({ "t": "failed" }).to_string().into_bytes())); break; } };
             d.left -= n as u64;
@@ -240,11 +273,10 @@ fn pump(p: &mut Peer, sh: &Shared) {
             if !matches!(ch.write(true, &buf[..n]), Ok(true)) { p.outbox.push_back((true, buf[..n].to_vec())); break; }
         }
     }
-    if let Some(idx) = finished {
+    if let Some((idx, name)) = finished {
         p.say(serde_json::json!({ "t": "end", "i": idx }));
-        if let Some(e) = sh.files.get(idx) { sh.say("downloaded", serde_json::json!({ "name": e.name })); }
-        let all = sh.state.lock().map_or(false, |mut s| { if let Some(g) = s.got.get_mut(idx) { *g = true; } !s.got.is_empty() && s.got.iter().all(|g| *g) });
-        if all { sh.rotate(); }
+        sh.fetched(&p.sid, idx);
+        sh.say("downloaded", serde_json::json!({ "name": name }));
     }
 }
 /// Runs the phone's connection until it has nothing to do before the returned time.
@@ -274,7 +306,8 @@ pub(super) fn serve(setup: Setup, sh: Arc<Shared>) {
     let (mut peers, mut buf, mut token) = (Vec::<Peer>::new(), vec![0u8; 2048], sh.token());
     while sh.alive() {
         if sh.state.lock().map_or(false, |s| s.code_at.elapsed() >= sh.code_every) { sh.rotate_code(); }
-        // The link was replaced (used, declined, "Not you?"): everybody who was in is out.
+        sh.drop_idle();
+        // The link was replaced ("Not you?"): everybody who was in is out.
         let now_token = sh.token();
         if now_token != token {
             token = now_token;
@@ -291,7 +324,7 @@ pub(super) fn serve(setup: Setup, sh: Arc<Shared>) {
                 _ => { p.told = true; p.offered = None; p.say(serde_json::json!({ "t": "verdict", "ok": false })); } }
         }
         let mut wake = Instant::now() + Duration::from_millis(50);
-        for p in &mut peers { pump(p, &sh); wake = wake.min(drive(p, &sh, &socket)); }
+        for p in &mut peers { p.follow(&sh); pump(p, &sh); wake = wake.min(drive(p, &sh, &socket)); }
         peers.retain_mut(|p| { if p.rtc.is_alive() { return true; } p.drop_upload(&sh); false });
         let _ = socket.set_read_timeout(Some(wake.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(1), Duration::from_millis(50))));
         // Wait for the first datagram, then take everything already queued: one per loop made uploads 3.5x slower.
@@ -318,6 +351,7 @@ pub(super) fn serve(setup: Setup, sh: Arc<Shared>) {
     for p in &mut peers { p.drop_upload(&sh); p.rtc.disconnect(); }
     // Ended on its own (time out, too many wrong codes): tell the panel. Stopped from outside: stay quiet.
     if !sh.stop.swap(true, Ordering::SeqCst) { (sh.notify)("ended", serde_json::json!({})); }
+    sh.clear_temp();
 }
 
 #[cfg(test)]
@@ -337,14 +371,18 @@ mod tests {
         let (setup, link) = setup("127.0.0.1".parse().unwrap(), "PAGE/").unwrap();
         let say = |kind: &str, d: serde_json::Value| { if let Some(i) = d.get("info") { println!("LINK {} {}", i["url"].as_str().unwrap(), i["code"].as_str().unwrap()); } println!("EVENT {kind} {d}"); };
         let sh = Arc::new(Shared { code_every: Duration::from_secs(3600), origin: String::new(), link: Some(link), host: "TEST-PC".into(), files: vec![Entry { path: file, name: "hello.txt".into(), size }],
-            state: Mutex::new(State::new(true, 1)), stop: AtomicBool::new(false), inbox: dir.path().join("in"), notify: Box::new(say) });
+            state: Mutex::new(State::new(true)), stop: AtomicBool::new(false), inbox: dir.path().join("in"), notify: Box::new(say) });
         let i = sh.info().unwrap();
         println!("INBOX {}", dir.path().join("in").display());
         println!("LINK {} {}", i.url, i.code);
         let (s2, server) = (sh.clone(), std::thread::spawn(move || serve(setup, sh)));
+        let mut told = false;
         let until = Instant::now() + Duration::from_secs(std::env::var("E2E_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(60));
         while Instant::now() < until && !std::path::Path::new(&dir.path().join("in").join("stop.txt")).exists() {
             if s2.offer_view().is_some() { s2.decide(true); }
+            // The PC's page for the first phone that got in.
+            let first = s2.state.lock().ok().and_then(|s| s.sessions.first().map(|d| d.0.clone()));
+            if let (false, Some(sid)) = (told, first) { told = true; println!("PC {}", super::super::pc::open(&s2, &sid).unwrap()); }
             std::thread::sleep(Duration::from_millis(100));
         }
         for e in std::fs::read_dir(dir.path().join("in")).into_iter().flatten().flatten() { println!("GOT {} {}", e.file_name().to_string_lossy(), e.metadata().unwrap().len()); }

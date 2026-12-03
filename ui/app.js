@@ -17,6 +17,7 @@ const paths = {
 agents:'<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8ZM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8Z"/>',
 meeting:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
  history:'<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2"/>',
+ recap:'<path d="M3 12h4l2.5-6.5 5 13L17 12h4"/>',
  pin:'<path d="M9 4h6l-1 5 3 3H7l3-3ZM12 12v8"/>',
  home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
  music:'<path d="M9 18V5l12-2v13M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="18" cy="16" rx="3" ry="3"/>',
@@ -56,10 +57,11 @@ meeting:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.
  gamepad:'<rect x="3" y="7" width="18" height="11" rx="5"/><path d="M8 10.5v4M6 12.5h4M15.5 11.5h.01M17.5 13.5h.01"/>',
  steam:'<g transform="translate(12 12) scale(0.86) translate(-12 -12)"><path fill="currentColor" stroke="none" d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.187.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></g>',
  chevron:'<path d="m9 6 6 6-6 6"/>',
- 'bell-off':'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 20.5h4M4 4l16 16"/>'
+ 'bell-off':'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 20.5h4M4 4l16 16"/>',
+ power:'<path d="M12 3.5v8M7.3 6.6a7.8 7.8 0 1 0 9.4 0"/>'
 };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.file}</svg>`;
-for(const [id,name] of Object.entries({'info-button':'info','history-button':'history','settings-button':'settings','shelf-clear':'trash','board-clear':'trash','history-clear':'trash','calendar-prev':'left','calendar-next':'right','timer-play':'play',previous:'previous',next:'next','play-pause':'play','tray-symbol':'shelf','home-edit':'edit','todo-add':'add','add-event':'add','water-drank':'add','water-undo':'less','alarm-add':'add','markets-edit':'edit','pick-prev':'left','pick-next':'right'})) $(id).innerHTML = icon(name);
+for(const [id,name] of Object.entries({'info-button':'info','recap-button':'recap','history-button':'history','peer-off':'power','settings-button':'settings','shelf-clear':'trash','board-clear':'trash','history-clear':'trash','calendar-prev':'left','calendar-next':'right','timer-play':'play',previous:'previous',next:'next','play-pause':'play','tray-symbol':'shelf','home-edit':'edit','todo-add':'add','add-event':'add','water-drank':'add','water-undo':'less','alarm-add':'add','markets-edit':'edit','pick-prev':'left','pick-next':'right'})) $(id).innerHTML = icon(name);
 document.querySelectorAll('[data-tab]').forEach(b => b.innerHTML = icon(b.dataset.tab));
 const native = !!window.__TAURI__;
 if(/Macintosh|Mac OS X/.test(navigator.userAgent))document.documentElement.classList.add('mac');
@@ -255,7 +257,7 @@ async function panel(open){
   }
 }
 const EDITOR_TABS=['location-editor','event-editor','todo-editor','timer-editor','alarm-editor','markets-editor'];
-function tab(name){releaseTrayHold(name);if(name!=='shelf')trayMenu.close();if(name!=='home')homeWidgets?.leave();if(PANEL&&native)invoke('panel_view',{name}).catch(()=>{});hideFieldNote();if(EDITOR_TABS.includes(currentTab))activeDialog=false;currentTab=name;if(EDITOR_TABS.includes(name))activeDialog=true;$('notch').dataset.view=name;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===name));document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===name||(b.dataset.tab==='home'&&name.endsWith('-editor'));b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))});$('shelf-clear').classList.toggle('hidden',name!=='shelf'||!files.length);if(name==='music')pollMedia();if(name==='home')homeCards?.refresh();if(name==='shelf')refreshShelf();if(native)invoke('send_focus',{on:name==='send'}).catch(()=>{});if(name==='send')sendView.enter();features?.entered(name);labs?.entered(name);$('history-button').classList.toggle('active',name==='history');$('info-wrap').classList.toggle('hidden',name!=='send');}
+function tab(name){releaseTrayHold(name);if(name!=='shelf')trayMenu.close();if(name!=='home')homeWidgets?.leave();if(PANEL&&native)invoke('panel_view',{name}).catch(()=>{});hideFieldNote();if(EDITOR_TABS.includes(currentTab))activeDialog=false;currentTab=name;if(EDITOR_TABS.includes(name))activeDialog=true;$('notch').dataset.view=name;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===name));document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===name||(b.dataset.tab==='home'&&name.endsWith('-editor'));b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))});$('shelf-clear').classList.toggle('hidden',name!=='shelf'||!files.length);if(name==='music')pollMedia();if(name==='home')homeCards?.refresh();if(name==='shelf')refreshShelf();if(native)invoke('send_focus',{on:name==='send'}).catch(()=>{});if(name==='send')sendView.enter();else sendView.leave();features?.entered(name);labs?.entered(name);$('history-button').classList.toggle('active',name==='history');$('info-wrap').classList.toggle('hidden',name!=='send');}
 $('face').onclick=()=>panel(true);
 document.addEventListener('dblclick',e=>{e.preventDefault();e.stopPropagation()},true);
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
@@ -710,7 +712,18 @@ async function refreshShelf(){
 }
 // A drop on the tray: the mascot closes its hands on the file and ducks back down with it.
 let caughtTimer=0;function caught(){const n=$('notch');if(!n.classList.contains('dragging'))return;n.classList.add('caught');clearTimeout(caughtTimer);caughtTimer=setTimeout(()=>n.classList.remove('caught'),700)}
-function renderFiles(){trayMenu.reconcile(files);const empty=!files.length;$('shelf-empty').classList.toggle('hidden',!empty);$('files').classList.toggle('hidden',empty);$('shelf-clear').classList.toggle('hidden',empty||currentTab!=='shelf');$('file-count').textContent=empty?'A little space for your files.':`${files.length} / 80 file  /  click to open`;$('files').replaceChildren();for(const f of files){const ext=f.name.split('.').pop().toLowerCase();const symbol=f.directory?'folder':['jpg','jpeg','png','webp','gif','svg'].includes(ext)?'image':['html','js','rs','css','json','ts'].includes(ext)?'code':'file';const item=document.createElement('div');item.className='file'+(f.available?'':' unavailable');const open=document.createElement('button');open.className='file-open';const art=document.createElement('span');art.className='file-art'+(ext==='pdf'?' pdf':'');art.innerHTML=icon(symbol);const name=document.createElement('span');name.className='file-name';name.textContent=shortFileName(f.name);const size=document.createElement('span');size.className='file-size';size.textContent=!f.available?'File not found':f.directory?'Folder':fileSize(f.size);open.append(art,name,size);attachFileDrag(open,f);trayMenu.attach(item,open,f);open.onclick=()=>{if(open.dataset.dragged)return;invoke('shelf_open',{path:f.path,reveal:false}).catch(showError)};const remove=document.createElement('button');remove.className='file-remove';remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>';remove.setAttribute('aria-label','Remove from tray');remove.setAttribute('aria-label',`Remove ${f.name}`);remove.onclick=async()=>{try{files=await invoke('shelf_remove',{path:f.path});shelfRevision++;renderFiles()}catch(e){showError(e)}};item.append(open,remove);$('files').append(item);invoke('file_thumbnail',{path:f.path}).then(src=>{if(!art.isConnected)return;const img=document.createElement('img');img.src=src;img.alt='';art.replaceChildren(img);art.classList.add('native-thumbnail')}).catch(()=>{})}}
+// Several Tray files can be picked (the round mark, Ctrl or Shift) and dragged out together.
+const picked=new Set();let pickAnchor='';
+const trayHint=()=>!files.length?'A little space for your files.':picked.size?`${picked.size} selected  /  drag any of them`:`${files.length} / 80 file  /  click to open`;
+function paintPicked(){for(const item of $('files').children){const on=picked.has(item.dataset.path);item.classList.toggle('picked',on);item.querySelector('.file-pick')?.setAttribute('aria-pressed',String(on))}$('files').classList.toggle('picking',picked.size>0);$('file-count').textContent=trayHint()}
+function pickFile(path,range){
+ const all=files.map(f=>f.path),from=all.indexOf(pickAnchor),to=all.indexOf(path);
+ if(range&&from>=0&&to>=0)all.slice(Math.min(from,to),Math.max(from,to)+1).forEach(p=>picked.add(p));
+ else if(picked.has(path))picked.delete(path);else picked.add(path);
+ pickAnchor=path;paintPicked();
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&picked.size&&currentTab==='shelf'){e.preventDefault();e.stopImmediatePropagation();picked.clear();paintPicked()}},true);
+function renderFiles(){trayMenu.reconcile(files);for(const p of picked)if(!files.some(f=>f.path===p))picked.delete(p);const empty=!files.length;$('shelf-empty').classList.toggle('hidden',!empty);$('files').classList.toggle('hidden',empty);$('shelf-clear').classList.toggle('hidden',empty||currentTab!=='shelf');$('files').replaceChildren();for(const f of files){const ext=f.name.split('.').pop().toLowerCase();const symbol=f.directory?'folder':['jpg','jpeg','png','webp','gif','svg'].includes(ext)?'image':['html','js','rs','css','json','ts'].includes(ext)?'code':'file';const item=document.createElement('div');item.className='file'+(f.available?'':' unavailable');const open=document.createElement('button');open.className='file-open';const art=document.createElement('span');art.className='file-art'+(ext==='pdf'?' pdf':'');art.innerHTML=icon(symbol);const name=document.createElement('span');name.className='file-name';name.textContent=shortFileName(f.name);const size=document.createElement('span');size.className='file-size';size.textContent=!f.available?'File not found':f.directory?'Folder':fileSize(f.size);open.append(art,name,size);attachFileDrag(open,f);trayMenu.attach(item,open,f);open.onclick=e=>{if(!open.dataset.dragged&&(e.ctrlKey||e.metaKey||e.shiftKey))pickFile(f.path,e.shiftKey)};const pick=document.createElement('button');pick.type='button';pick.className='file-pick';pick.setAttribute('aria-label',`Select ${f.name}`);pick.onclick=e=>pickFile(f.path,e.shiftKey);item.dataset.path=f.path;const remove=document.createElement('button');remove.className='file-remove';remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>';remove.setAttribute('aria-label','Remove from tray');remove.setAttribute('aria-label',`Remove ${f.name}`);remove.onclick=async()=>{try{files=await invoke('shelf_remove',{path:f.path});shelfRevision++;renderFiles()}catch(e){showError(e)}};item.append(open,remove,pick);$('files').append(item);invoke('file_thumbnail',{path:f.path}).then(src=>{if(!art.isConnected)return;const img=document.createElement('img');img.src=src;img.alt='';art.replaceChildren(img);art.classList.add('native-thumbnail')}).catch(()=>{})}paintPicked()}
 function attachFileDrag(button,file){
  let start=null,pan=null;
  button.ondragstart=e=>e.preventDefault();
@@ -727,8 +740,41 @@ function attachFileDrag(button,file){
    strip.scrollLeft=pan.left-(e.clientX-pan.x)/(Number(getComputedStyle(document.documentElement).getPropertyValue('--scale'))||1);return;
   }
   start=null;button.dataset.dragged='true';activeDialog=true;clearTimeout(autoClose);
-  try{await invoke('shelf_drag',{path:file.path});await refreshShelf()}catch(error){showError(error)}finally{activeDialog=false;if(!$('notch').matches(':hover'))scheduleClose()}
+  const group=picked.has(file.path)?files.filter(f=>picked.has(f.path)&&f.available!==false).map(f=>f.path):[file.path];
+  try{await dropped(await invoke('shelf_drag',{paths:group}),group);await refreshShelf()}catch(error){showError(error)}finally{activeDialog=false;if(!$('notch').matches(':hover'))scheduleClose()}
  };
+}
+// A drag out of the Tray that ended on Sora itself: on Send (its view or its icon), the files go there.
+async function dropped(end,paths){
+ forgetSpring();$('notch').classList.remove('dragging');
+ if(!end?.at)return;
+ const k=devicePixelRatio||1,on=document.elementFromPoint(end.at[0]/k,end.at[1]/k);
+ if(!on?.closest('#send,#contact-view,[data-tab=send]'))return;
+ await sendView.add(paths);tab('send');toast(paths.length>1?paths.length+' added to Send':'Added to Send');
+}
+// A drag from Meeting's Share that ended on Sora: onto Send or the Tray, the copies go there.
+async function sharedDropped(end,names){
+ forgetSpring();$('notch').classList.remove('dragging');
+ if(!end?.at)return;
+ const k=devicePixelRatio||1,on=document.elementFromPoint(end.at[0]/k,end.at[1]/k);
+ const to=on?.closest('#send,#contact-view,[data-tab=send]')?'send':on?.closest('#shelf,[data-tab=shelf]')?'tray':null;
+ if(to)await invoke('meeting_share_to',{names,to}).catch(showError);
+}
+// While files are held over the panel, resting on Send opens it; moving off again without letting go goes back.
+let springFrom=null,backTimer=0,dragTab=null,dragTabTimer=0;
+function forgetSpring(){clearTimeout(backTimer);clearTimeout(dragTabTimer);backTimer=0;springFrom=null;dragTab=null}
+function springBack(){
+ const to=springFrom;forgetSpring();
+ if(to&&currentTab==='send'){tab(to);$('notch').classList.add('dragging')}
+}
+function dragAt(x,y){
+ const over=document.elementFromPoint(x,y),name=over?.closest('[data-tab]')?.dataset.tab,want=name==='send'||name==='shelf'?name:null;
+ if(springFrom&&currentTab==='send'){
+  if(over?.closest('#send,#contact-view,[data-tab=send]')){clearTimeout(backTimer);backTimer=0}
+  else if(!backTimer)backTimer=setTimeout(springBack,350);
+ }
+ if(want===dragTab)return;dragTab=want;clearTimeout(dragTabTimer);
+ if(want&&want!==currentTab)dragTabTimer=setTimeout(()=>{if(dragTab!==want)return;if(want==='send')springFrom=currentTab;else{clearTimeout(backTimer);backTimer=0;springFrom=null}tab(want);$('notch').classList.add('dragging')},220);
 }
 // ---- Tray strip: mouse wheel and hold-drag on the background scroll it sideways; soft edges show there is more ----
 function stripFade(){const s=$('files');s.style.setProperty('--fade-l',s.scrollLeft>2?'18px':'0px');s.style.setProperty('--fade-r',s.scrollLeft+s.clientWidth<s.scrollWidth-2?'18px':'0px')}
@@ -782,23 +828,16 @@ async function initPanel(){
  const q=new URLSearchParams(location.search),listen=window.__TAURI__.event.listen;
  document.documentElement.style.setProperty('--scale',q.get('scale')||'0.85');
  expanded=true;$('notch').classList.remove('compact');$('expanded').inert=false;$('face').tabIndex=-1;tab(q.get('tab')||'home');
- await listen('shelf-hover',e=>{if(e.payload)tab('shelf');$('notch').classList.toggle('dragging',e.payload)});
+ await listen('shelf-hover',e=>{if(e.payload){forgetSpring();tab('shelf')}else springBack();$('notch').classList.toggle('dragging',e.payload)});
  // Files received with LocalSend join the Tray without switching tabs.
  await listen('shelf-refresh',e=>{files=e.payload;renderFiles()});
- await listen('shelf-updated',e=>{dragOffered=false;files=e.payload;tab('shelf');renderFiles();caught();$('notch').classList.remove('dragging');toast('Files added to the tray');armTrayHold()});
+ await listen('shelf-updated',e=>{dragOffered=false;forgetSpring();files=e.payload;tab('shelf');renderFiles();caught();$('notch').classList.remove('dragging');toast('Files added to the tray');armTrayHold()});
  await listen('app-error',e=>showError(e.payload));
  await listen('panel-tab',e=>tab(e.payload));
  await listen('open-tab',e=>tab(e.payload));
  // While a file is dragged over the open panel, resting on the Send or Tray tab switches where it will be dropped.
- let dragTab=null,dragTabTimer=0;
-  await listen('drag-position',e=>{
-  const [x,y]=e.payload,k=devicePixelRatio||1;
-  const name=document.elementFromPoint(x/k,y/k)?.closest('[data-tab]')?.dataset.tab;
-  const want=name==='send'||name==='shelf'?name:null;
-  if(want===dragTab)return;dragTab=want;clearTimeout(dragTabTimer);
-  if(want&&want!==currentTab)dragTabTimer=setTimeout(()=>{if(dragTab===want){tab(want);$('notch').classList.add('dragging')}},220);
- });
- await listen('send-updated',()=>{dragOffered=false;clearTimeout(dragTabTimer);dragTab=null;tab('send');$('notch').classList.remove('dragging');toast('Files added to Send');armTrayHold()});
+ await listen('drag-position',e=>{const [x,y]=e.payload,k=devicePixelRatio||1;dragAt(x/k,y/k)});
+ await listen('send-updated',()=>{dragOffered=false;forgetSpring();tab('send');$('notch').classList.remove('dragging');toast('Files added to Send');armTrayHold()});
  // The native notch keeps the timer's deadline (it chimes while this page is closed).
  if(!completed)invoke('timer_deadline',{end:timer.end||null}).catch(()=>{});
  refreshShelf();pollMedia();refreshWeather();if(!settings.place||'full' in settings.place)lookupPlace(false);
@@ -810,7 +849,7 @@ async function initPanel(){
  requestAnimationFrame(()=>requestAnimationFrame(()=>invoke('panel_ready').catch(()=>{})));
 }
 let features=null,labs=null;
-async function init(){if(native){features=initFeatures({invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,icon,toast,showError,notch:$('notch'),sendTo:async path=>{await sendView.add([path]);tab('send')}});try{labs=initLabs({invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,toast,showError})}catch(e){console.error(e)}invoke('take_open_tab').then(n=>n&&tab(n)).catch(()=>{})}homeWidgets=initHomeWidgets({icon,toast:m=>toast(m),onChange:()=>{homeCards?.refresh();renderSystem()}});renderAlarms();renderTodo();homeCards=initHomeCards({invoke:(...a)=>invoke(...a),native,settings,icon,tab,read,persist,has:id=>homeWidgets.has(id),visible:()=>currentTab==='home'&&(PANEL||expanded)&&!document.hidden,showError});homeCards.refresh();pruneDone();syncCalendarNotices();renderWeek();renderTimer();if(timer.end)syncWindowsFocus();tab('home');if(native&&PANEL){await initPanel();return}if(native){const listen=window.__TAURI__.event.listen;
+async function init(){if(native){features=initFeatures({invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,icon,toast,showError,notch:$('notch'),sendTo:async path=>{await sendView.add([path]);tab('send')}});try{labs=initLabs({shareDragged:(end,names)=>sharedDropped(end,names),invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,toast,showError})}catch(e){console.error(e)}invoke('take_open_tab').then(n=>n&&tab(n)).catch(()=>{})}homeWidgets=initHomeWidgets({icon,toast:m=>toast(m),onChange:()=>{homeCards?.refresh();renderSystem()}});renderAlarms();renderTodo();homeCards=initHomeCards({invoke:(...a)=>invoke(...a),native,settings,icon,tab,read,persist,has:id=>homeWidgets.has(id),visible:()=>currentTab==='home'&&(PANEL||expanded)&&!document.hidden,showError});homeCards.refresh();pruneDone();syncCalendarNotices();renderWeek();renderTimer();if(timer.end)syncWindowsFocus();tab('home');if(native&&PANEL){await initPanel();return}if(native){const listen=window.__TAURI__.event.listen;
  await listen('edge-preference',e=>{edgePreferenceVersion++;setEdgePreference(e.payload===true)});
  const version=edgePreferenceVersion,prefs=await invoke('desktop_preferences').catch(()=>null);
  if(version===edgePreferenceVersion)setEdgePreference(prefs?.preferences?.edge_handle===true);

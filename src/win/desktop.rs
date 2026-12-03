@@ -27,21 +27,33 @@ pub(super) fn pressed_on_file(pt:POINT)->bool{unsafe{
  CoUninitialize();
  item.unwrap_or(true)
 }}
-/// Watches the left mouse button: a press on a file followed by real movement means a file drag has started.
+/// The pointer is at the notch (in_drop_zone), wherever the notch is on the chosen display and whatever its state.
+fn at_notch(app:&tauri::AppHandle,pt:POINT)->bool{unsafe{
+ let Some(hwnd)=own_window(app) else{return false};
+ let mut rect=RECT::default();if GetWindowRect(hwnd,&mut rect).is_err(){return false}
+ let dpi=windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd);let k=if dpi>0{dpi as f64/96.0}else{1.0};
+ let (cx,bottom)=crate::notch_ui::notch_geometry().unwrap_or(((rect.left+rect.right)/2,rect.top));
+ in_drop_zone(cx,rect.top,bottom,k,(pt.x,pt.y))
+}}
+/// Watches the left mouse button: a press on a file followed by real movement is a file drag. Sora stays as it is until
+/// that drag is brought to the notch; only then does the Tray open.
 #[derive(Default)]
-pub(super) struct DragWatch{start:Option<POINT>,item:Option<std::sync::Arc<AtomicBool>>,fired:bool}
+pub(super) struct DragWatch{start:Option<POINT>,item:Option<std::sync::Arc<AtomicBool>>,dragging:bool,offered:bool}
 impl DragWatch{
  pub(super) fn step(&mut self,app:&tauri::AppHandle){unsafe{
   let down=(GetAsyncKeyState(0x01) as u16&0x8000)!=0;
   if down{
    let mut pt=POINT::default();if GetCursorPos(&mut pt).is_err(){return}
    match self.start{
-    None=>{self.start=Some(pt);self.fired=false;self.item=None;
+    None=>{self.start=Some(pt);self.dragging=false;self.offered=false;self.item=None;
      let flag=std::sync::Arc::new(AtomicBool::new(false));let shared=flag.clone();
      std::thread::spawn(move||{if pressed_on_file(pt){shared.store(true,Ordering::SeqCst)}});self.item=Some(flag);}
-    Some(origin)=>if !self.fired&&self.item.as_ref().map(|f|f.load(Ordering::SeqCst)).unwrap_or(false)&&((pt.x-origin.x).pow(2)+(pt.y-origin.y).pow(2))>=14*14{self.fired=true;drag_offer(app);}
+    Some(origin)=>{
+     if !self.dragging&&self.item.as_ref().map(|f|f.load(Ordering::SeqCst)).unwrap_or(false)&&((pt.x-origin.x).pow(2)+(pt.y-origin.y).pow(2))>=14*14{self.dragging=true;crate::notch_ui::drag_hint(true);}
+     if self.dragging&&!self.offered&&at_notch(app,pt){self.offered=true;drag_offer(app);}
+    }
    }
-  }else if self.start.is_some(){if self.fired{drag_end(app);}*self=Self::default();}
+  }else if self.start.is_some(){if self.dragging{crate::notch_ui::drag_hint(false);}if self.offered{drag_end(app);}*self=Self::default();}
  }}
 }
 pub(super) fn pointer_on_edge(hwnd:HWND)->bool{unsafe{

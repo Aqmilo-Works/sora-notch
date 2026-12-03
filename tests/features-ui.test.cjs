@@ -37,7 +37,7 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
       if(name==='board_open_link'||name==='board_open_terminal'||name==='board_put_text'||name==='board_save'||name==='board_share')return name==='board_open_terminal'?'Windows Terminal':name==='board_save'?'x.txt':null;
       if(name==='board_ocr'){const L=(y,h,ws)=>{let x=560;return{text:ws.join(' '),words:ws.map(t=>{const w={text:t,x,y,w:t.length*48,h};x+=t.length*48+36;return w})}};return[L(300,110,['Invoice','4471']),L(470,110,['Total','Rp','250.000']),L(640,90,['Thank','you'])]}
       if(name==='history_list')return{enabled:true,items:hist};
-      if(name==='wa_send'){if(a.text==='gagal')throw 'WhatsApp is not connected.';return null}
+      if(name==='wa_send'){if(a.text==='lambat')return new Promise((_,no)=>{window.__failSlow=()=>no('Slow send failed.')});if(a.text==='gagal')throw 'WhatsApp is not connected.';return null}
       if(name==='tg_send')return null;
       if(name==='chat_take_reply'){const p=window.__pending;window.__pending=null;return p||null}
       if(name==='board_app_icon'&&window.__iconFails>0){window.__iconFails--;throw 'not yet'}
@@ -186,6 +186,14 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
   assert.deepEqual(sent.at(-1),{chat:'628111@s.whatsapp.net',text:'oke otw'});
   await page.evaluate(()=>{window.__pending='wa:628111@s.whatsapp.net';window.__emit('chat-reply','wa:628111@s.whatsapp.net')});await page.waitForSelector('.hs-reply input');
   assert.equal(await page.locator('.hs-reply input').inputValue(),'','a notice opens an empty box');
+  await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.hs-reply'));
+  // A send that fails after another chat's box was opened stays with its own chat.
+  await page.evaluate(()=>{window.__pending='wa:628111@s.whatsapp.net';window.__emit('chat-reply','x')});await page.waitForSelector('.hs-reply input:focus');
+  await page.keyboard.type('lambat');await page.keyboard.press('Enter');await page.waitForFunction(()=>window.__failSlow);
+  await page.evaluate(()=>{window.__pending='tg:777';window.__emit('chat-reply','x')});await page.waitForFunction(()=>document.querySelector('.hs-reply input')?.value==='');
+  await page.evaluate(()=>window.__failSlow());await page.waitForFunction(()=>!document.querySelector('.hs-reply input')?.disabled);
+  assert.equal(await page.locator('.hs-reply-err').count(),0,'the other chat does not get the error');
+  assert.equal(await page.locator('.hs-reply').count(),1,'the other chat box stays open');
   await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.hs-reply'));
   // A Telegram chat answers through tg_send, opened the way a click on its notice opens it.
   await page.evaluate(()=>{window.__pending='tg:777';window.__emit('chat-reply','tg:777')});await page.waitForSelector('.hs-reply input:focus');
