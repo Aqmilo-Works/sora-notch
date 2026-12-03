@@ -1,6 +1,6 @@
 # Privacy Policy for Sora Notch
 
-Last updated: December 3, 2026 (version 1.0.0)
+Last updated: December 3, 2026 (version 1.1.0)
 
 Sora Notch ("Sora") is a desktop companion for Windows and macOS, made by Aqmilo Works. A small notch at the top of your screen shows the time, weather, a calendar, to-dos, alarms, a focus timer, music controls, market prices, a system monitor, a clipboard board, a file tray, file sending and receiving, and the status of AI coding agents. This policy explains what Sora does with your information.
 
@@ -95,7 +95,7 @@ The meeting recorder is off until you turn it on. It records only the app, brows
 
 ## Children
 
-Sora has no ads, no purchases and no content from other people. It is not directed at children and does not knowingly collect information from anyone.
+Sora has no ads, no purchases and no public content. Files from other people reach you only from a contact you added or a LocalSend device, and only after you accept them. It is not directed at children and does not knowingly collect information from anyone.
 
 ## Changes
 
