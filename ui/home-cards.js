@@ -210,21 +210,24 @@ export function initHomeCards({ invoke, native, settings, icon, tab, read, persi
     if (!covers.has(g.id) && !asked.has(g.id) && native) { asked.add(g.id); invoke('steam_cover', { id: g.id }).then(u => { covers.set(g.id, u); drawSteam(); }).catch(() => {}); }
     return covers.get(g.id);
   }
+  /** A cover's shadow, where there is no game to show. */
+  const ghostCard = d => { const g = document.createElement('div'); g.className = 'steam-card ghost'; g.dataset.d = d; return g; };
   function drawSteam() {
     const stack = $('steam-stack'), n = games.length;
     if (!n) {
       // No Steam, or no games in it: the same three covers, drawn as outlines, and a line saying so.
       $('steam-name').textContent = 'No games yet'; $('steam-when').textContent = 'Is Steam installed?'; $('steam-when').classList.remove('live');
-      stack.replaceChildren(...[0, 1, 2].map(d => { const g = document.createElement('div'); g.className = 'steam-card ghost'; g.dataset.d = d; if (!d) g.innerHTML = icon('gamepad'); return g; })); return;
+      stack.replaceChildren(...[0, 1, 2].map(ghostCard)); stack.firstChild.innerHTML = icon('gamepad'); return;
     }
     sel = Math.min(sel, n - 1); const g = games[sel];
     $('steam-name').textContent = g.name; $('steam-when').textContent = running === g.id ? 'Playing now' : ago(g.played) + (g.minutes ? ' · ' + playHours(g.minutes) : '');
     $('steam-when').classList.toggle('live', running === g.id);
-    if (stack.children.length !== n || stack.querySelector('.ghost')) stack.replaceChildren(...games.map((o, i) => {
+    // With one or two games, shadows stand in for the rest of the three covers.
+    if (stack.querySelectorAll('button').length !== n) stack.replaceChildren(...games.map((o, i) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'steam-card'; b.setAttribute('aria-label', 'Play ' + o.name); b.textContent = o.name.trim()[0] || '?';
       b.onclick = () => { if (b.dataset.d === '0') { if (native) invoke('steam_launch', { id: games[i].id }).catch(showError); } else { sel = i; drawSteam(); } };
       return b;
-    }));
+    }), ...[0, 1, 2].slice(n).map(ghostCard));
     games.forEach((o, i) => {
       const b = stack.children[i], d = (i - sel + n) % n, a = d < 3 ? art(o) : null;
       b.dataset.d = d; b.style.setProperty('--d', d); b.tabIndex = d ? -1 : 0; b.setAttribute('aria-label', (d ? 'Bring forward ' : 'Play ') + o.name);

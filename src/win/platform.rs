@@ -196,8 +196,15 @@ pub(crate) fn shell_image(path: String, icon_only: bool) -> AppResult<String> {
 
 /// Newer chat helpers come from the signed manifest (chat_updates.rs).
 pub(crate) const CHAT_HELPER_UPDATES: bool = true;
-/// The tray icon stays hidden: the notch itself opens Settings and quits.
-pub(crate) const TRAY_VISIBLE: bool = false;
+/// A tray icon as in the macOS menu bar: Open, Settings, Collapse and Quit.
+pub(crate) const TRAY_VISIBLE: bool = true;
+/// The face's eyes, as in the macOS menu bar: white on a dark taskbar, black on a light one.
+pub(crate) fn tray_icon() -> &'static [u8] {
+    use windows::{core::w, Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD}};
+    let (mut light, mut size) = (0u32, 4u32);
+    let _ = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("SystemUsesLightTheme"), RRF_RT_REG_DWORD, None, Some(&mut light as *mut u32 as *mut _), Some(&mut size)) };
+    if light == 1 { include_bytes!("../../icons/tray-win-light.png") } else { include_bytes!("../../icons/tray-win.png") }
+}
 /// The Beta features (Meeting, the chat apps) are offered.
 pub(crate) const BETA: bool = true;
 /// Windows lets the notch start at the very top of the display (physical px below its top edge).

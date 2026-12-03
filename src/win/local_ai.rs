@@ -37,15 +37,18 @@ pub(super) fn freeze(pid: u32, on: bool) {
 }
 /// The program inside an unpacked engine: whisper-cli, the voice separation, or llama-completion (else llama-cli).
 pub(super) fn engine_exe(app: &AppHandle, id: &str) -> Option<PathBuf> {
-    let dir = engine_dir(app, id).ok()?;
-    let names: &[&str] = match id { "whisper-engine" => &["whisper-cli.exe", "main.exe"], "speaker-engine" => &["sherpa-onnx-offline-speaker-diarization.exe"], _ => &["llama-completion.exe", "llama-cli.exe"] };
+    engine_exe_in(&engine_dir(app, id).ok()?, id)
+}
+pub(super) fn engine_exe_in(dir: &Path, id: &str) -> Option<PathBuf> {
+    let names: &[&str] = match id { "speech-engine" => &["speech.exe"], "whisper-engine" => &["whisper-cli.exe", "main.exe"], "speaker-engine" => &["sherpa-onnx-offline-speaker-diarization.exe"], _ => &["llama-completion.exe", "llama-cli.exe"] };
     for name in names { if let Some(p) = find_file(&dir, name, 3) { return Some(p); } }
     None
 }
 /// Engines download from their releases on Windows.
 pub(super) fn engine_hint(_id: &str) -> Option<String> { None }
-/// Shows a file selected in Explorer.
-pub(super) fn reveal(file: &Path) { let _ = Command::new("explorer.exe").arg(format!("/select,{}", file.display())).spawn(); }
+/// Shows a file selected in Explorer. Only the path is quoted: Explorer cannot read a quoted "/select,..." (what
+/// `arg` makes of any path with a space).
+pub(crate) fn reveal(file: &Path) { use std::os::windows::process::CommandExt; let _ = Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", file.display())).spawn(); }
 /// The voice separation package for Windows (sherpa-onnx's own release).
 pub(super) const SPEAKER_DETAIL: &str = "sherpa-onnx v2.0.1, CPU (x64)";
 pub(super) const SPEAKER_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-win-x64-shared-MT-Release-no-tts.tar.bz2";

@@ -3,267 +3,193 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sora Notch: a friendly notch for Windows</title>
-<meta name="description" content="A little black notch with a face at the top of your Windows screen. Weather, calendar, focus timer, music with synced lyrics, a file tray and sending files to your phone. Free, no account, no tracking.">
-<meta name="theme-color" content="#fbfbfd">
+<title>Sora Notch: a friendly notch for Windows and Mac</title>
+<meta name="description" content="A small black notch at the top of your screen. Weather, calendar, music with synced lyrics, files, a phone link and AI agents, one glance away. Free for Windows and Mac, no account, no tracking.">
+<meta name="theme-color" content="#0b3bd0">
 <meta property="og:title" content="Sora Notch">
-<meta property="og:description" content="A friendly notch for Windows: weather, music, files and more.">
+<meta property="og:description" content="A friendly notch for Windows and Mac. Free, no account, no tracking.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://sora-notch.vercel.app/img/og.jpg">
-<meta property="og:url" content="https://sora-notch.vercel.app/">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" type="image/png" href="/img/favicon-64.png">
-<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
-<link rel="preload" href="/fonts/Poppins-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css">
-<script src="/main.js" defer></script>
+<link rel="icon" type="image/png" href="img/favicon-64.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preload" href="fonts/Poppins-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('js')</script>
+<link rel="stylesheet" href="style.css">
+<script src="main.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="nav">
-  <div class="bar wrap">
-    <a class="brand" href="/" aria-label="Sora Notch home"><img src="/img/icon.png" alt="" width="26" height="26">Sora Notch</a>
-    <ul>
-      <li><a href="#features">Features</a></li>
-      <li><a href="#privacy">Privacy</a></li>
-      <li><a href="#install">Install</a></li>
-      <li><a href="#faq">FAQ</a></li>
-    </ul>
-    <a class="btn btn-dark btn-sm" href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">Download</a>
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/icon.png" alt="" width="32" height="32">Sora Notch</a>
+    <nav class="menu" aria-label="Main">
+      <a class="l" href="#features">Features</a>
+      <a class="l" href="#editions">Download</a>
+      <a class="l" href="#faq">FAQ</a>
+      <a class="pill sm" href="#editions">Get Sora</a>
+    </nav>
   </div>
 </header>
 
 <main id="main">
-  <div class="hero wrap">
-    <span class="pill"><img src="/img/icon.png" alt="" width="22" height="22">Free for Windows 10 and 11</span>
-    <h1>Sora Notch.<span>A friendly notch.</span></h1>
-    <p class="lede">Weather, your week, music with synced lyrics, a file tray and your phone. All one click away, at the top of your screen.</p>
-    <div class="cta">
-      <a class="btn btn-dark" href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
-        Download for Windows
-      </a>
-      <a class="link" href="https://github.com/Aqmilo-Works/sora-notch">View source on GitHub</a>
-    </div>
-    <div class="links">
-      <!-- Replace with the Microsoft Store link once the app is live. -->
-      <span class="soon">Coming soon to Microsoft Store</span>
-      <span class="soon">Portable Sora.exe · x64</span>
-    </div>
-  </div>
-
-  <div class="stage">
-    <div class="screen">
-      <video id="trailer" src="/media/trailer.mp4" poster="/media/trailer.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Sora Notch trailer: the notch opening into Home, Music, Tray and Send"></video>
-    </div>
-    <button class="sound" id="sound" type="button" aria-pressed="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="off" d="m22 9-6 6m0-6 6 6"/><path class="on" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" hidden/></svg>
-      <span>Sound off</span>
-    </button>
-  </div>
-
-  <section id="features">
+  <section class="hero sky" id="top">
+    <div class="stars" aria-hidden="true"></div>
     <div class="wrap">
-      <div class="head reveal">
-        <h2>Everything you reach for,<br>one click away.</h2>
-        <p>Click the notch and it opens into a small panel with four tabs.</p>
+      <p class="label rv">A friendly notch for Windows and Mac</p>
+      <h1 class="rv">One notch.<br><em>Everything you glance at.</em></h1>
+      <p class="things rv"><span>Music</span><span>Calendar</span><span>File tray</span><span>Send to phone</span><span>Clipboard board</span><span>AI agents</span></p>
+      <div class="acts rv">
+        <a class="pill dark" href="https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct">Get it for Windows</a>
+        <a class="pill glass" href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.0.0/SoraNotch-1.0.0-macOS.dmg">Download for Mac</a>
       </div>
-
-      <div class="bento">
-        <article class="tile lg reveal">
-          <h3>Home</h3>
-          <p>Weather, your week with events to tick off, and a focus timer.</p>
-          <div class="visual"><div class="edge"><img src="/media/home.jpg" width="1044" height="338" loading="lazy" decoding="async" alt="Home tab with weather, a week calendar and the focus timer, hanging from the top edge of the screen"></div></div>
-        </article>
-
-        <article class="tile sm reveal">
-          <h3>Music</h3>
-          <p>Now playing from any app, with lyrics that keep time.</p>
-          <div class="visual">
-            <div class="lyrics" aria-hidden="true">
-              <span>hoshi no kaerimichi futari de arukō</span>
-              <span class="now">ashita no sora mo kitto hareru</span>
-              <span>chīsana hikari o mune ni tomoshi te</span>
-            </div>
-            <span class="badge">Romanized from 日本語 · 한국어 · 中文</span>
-          </div>
-        </article>
-
-        <article class="tile sm reveal">
-          <h3>Send</h3>
-          <p>Files to your phone over Wi-Fi with LocalSend, or Quick Share on Android.</p>
-          <div class="visual">
-            <div class="radar" aria-hidden="true">
-              <i></i><i></i><i></i>
-              <span class="me"><img src="/img/icon.png" alt="" width="40" height="40"></span>
-              <span class="dev d1">My Phone</span>
-              <span class="dev d2">Android phone</span>
-            </div>
-          </div>
-        </article>
-
-        <article class="tile lg reveal">
-          <h3>Tray</h3>
-          <p>Drop files on the notch and drag them out again. Right-click to convert.</p>
-          <div class="visual"><div class="edge"><img src="/media/tray.jpg" width="1054" height="342" loading="lazy" decoding="async" alt="Tray tab holding an image, a PDF and a video, hanging from the top edge of the screen"></div></div>
-        </article>
-      </div>
-
-      <div class="extras">
-        <div class="reveal">
-          <h3>Out of your way</h3>
-          <p>In full-screen apps and games Sora shrinks into a small capsule.</p>
-        </div>
-        <div class="reveal">
-          <h3><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd></h3>
-          <p>Show or hide Sora from anywhere. Change it in Settings.</p>
-        </div>
-        <div class="reveal">
-          <h3>Starts with Windows</h3>
-          <p>Turn it on once in Settings and Sora is there every morning.</p>
-        </div>
-      </div>
+      <p class="trust rv"><span>Free</span><span>No account</span><span>Open source</span></p>
+      <div class="banner rv"><video id="promo" src="media/promo.mp4" poster="media/poster.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Sora Notch promo video"></video></div>
     </div>
   </section>
 
-  <section id="privacy" class="privacy">
+  <section class="more" id="features">
     <div class="wrap">
-      <div class="head reveal">
-        <h2>Your stuff stays on your PC.</h2>
-        <p>Sora has no server and no analytics. It only goes online for the features that need it.</p>
-      </div>
-      <div class="cols">
-        <div class="col reveal">
-          <h3>No account</h3>
-          <p>Download and run. There is nothing to sign up for.</p>
+      <h2 class="rv">There&rsquo;s more.<br>Everything in one panel.</h2>
+      <p class="rv"><a class="alink" href="#editions">Get Sora &rsaquo;</a></p>
+    </div>
+    <div class="car" id="car" tabindex="0" aria-label="Sora features">
+      <article class="slide">
+        <div class="vis"><img src="ui/home.webp" width="2160" height="702" loading="lazy" alt="The Home tab"></div>
+        <div class="txt">
+          <h3><span class="gl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg></span>Home</h3>
+          <p>Weather, a week calendar with your events, to-dos, alarms and a focus timer. Add markets, a system monitor, screen time, a water reminder or prayer times.</p>
+          <p class="with"><b>Widgets</b>Weather, calendar, to-dos, alarms, timer, markets, system</p>
         </div>
-        <div class="col reveal">
-          <h3>No ads, no tracking</h3>
-          <p>No analytics or telemetry in the app. This website has none either.</p>
+      </article>
+      <article class="slide">
+        <div class="vis"><img src="ui/music.webp" width="2160" height="702" loading="lazy" alt="The Music tab"></div>
+        <div class="txt">
+          <h3><span class="gl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span>Music</h3>
+          <p>Controls, the cover and lyrics that keep time, right under the camera. Japanese, Korean and Chinese lyrics can switch to romanization.</p>
+          <p class="with"><b>Works with</b>Spotify, your browser and any media app</p>
         </div>
-        <div class="col reveal">
-          <h3>Local by default</h3>
-          <p>Events, timer, settings and tray stay on your computer. Files are never uploaded.</p>
+      </article>
+      <article class="slide">
+        <div class="vis"><img src="ui/tray.webp" width="2160" height="702" loading="lazy" alt="The Tray tab"></div>
+        <div class="txt">
+          <h3><span class="gl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg></span>Tray</h3>
+          <p>Drop files on the notch and drag them out later. Right-click a file to convert it or send it.</p>
+          <p class="with"><b>Converts</b>Images, video, audio and documents</p>
         </div>
-      </div>
-      <div class="services reveal">
-        <div class="row"><b>Weather</b><span>The coordinates of the city you chose, sent to Open-Meteo.</span></div>
-        <div class="row"><b>Lyrics</b><span>Title, artist and album of the song that is playing, sent to lyric providers.</span></div>
-        <div class="row"><b>Send</b><span>The files you choose, directly from your PC to your own device on your network.</span></div>
-        <a class="link" href="/privacy">Read the full Privacy Policy</a>
-      </div>
+      </article>
+      <article class="slide">
+        <div class="vis"><img src="ui/send.webp" width="2160" height="702" loading="lazy" alt="The Send tab"></div>
+        <div class="txt">
+          <h3><span class="gl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></span>Send</h3>
+          <p>Send files to your phone over Wi-Fi. Nearby devices show up on a small radar, and an iPhone or Mac needs no app.</p>
+          <p class="with"><b>Send with</b>LocalSend, Quick Share or a QR code</p>
+        </div>
+      </article>
+      <article class="slide">
+        <div class="vis"><img src="ui/board.webp" width="2160" height="702" loading="lazy" alt="The Board tab"></div>
+        <div class="txt">
+          <h3><span class="gl"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/></svg></span>Board</h3>
+          <p>Everything you copy, on a row of cards. Pin items, preview links, copy a color in any format, or read the text inside a picture.</p>
+          <p class="with"><b>Keeps</b>Text, links, colors, code and images</p>
+        </div>
+      </article>
+      <article class="slide">
+        <div class="vis"><img src="ui/agents.webp" width="2160" height="702" loading="lazy" alt="The AI Agent tab"></div>
+        <div class="txt">
+          <h3><span class="gl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span>AI Agent</h3>
+          <p>See what your coding agents are doing and approve their actions from the notch, with your plan usage beside them.</p>
+          <p class="with"><b>Works with</b>Claude Code, Codex, Gemini CLI and Antigravity</p>
+        </div>
+      </article>
+    </div>
+    <div class="wrap ctrl">
+      <div class="dots" id="dots" aria-hidden="true"></div>
+      <div class="arrows"><button type="button" id="prev" aria-label="Previous"><i></i></button><button type="button" id="next" aria-label="Next"><i></i></button></div>
     </div>
   </section>
 
-  <section id="install">
+  <section id="editions">
     <div class="wrap">
-      <div class="head reveal">
-        <h2>Up and running in a minute.</h2>
-        <p>Sora is a portable app. There is no installer.</p>
+      <div class="shead rv"><h2>Which Sora fits you?</h2><p>The same notch on both. Pick your computer :<br>Windows (Microsoft Store) or Mac (Disk image)</p></div>
+      <div class="eds">
+        <article class="ed rv">
+          <div class="head"><img class="ico" src="img/icon.png" alt="" width="56" height="56"><span class="chip fill">Microsoft Store</span></div>
+          <h3>Sora Notch for Windows</h3>
+          <p class="sub">Signed, and kept up to date by the Store.</p>
+          <div class="acts"><a class="pill" href="https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct">Get it on the Store</a><span class="link" style="color:var(--muted)">Free</span></div>
+          <p class="req">Windows 10 and 11</p>
+          <div class="shot"><img src="ui/home.webp" width="2160" height="702" alt="The Home tab on Windows: weather, calendar and a focus timer"></div>
+        </article>
+        <article class="ed rv">
+          <div class="head"><img class="ico" src="img/icon.png" alt="" width="56" height="56"><span class="chip">Disk image</span></div>
+          <h3>Sora Notch for Mac</h3>
+          <p class="sub">One .dmg for Apple silicon and Intel.</p>
+          <div class="acts"><a class="pill" href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.0.0/SoraNotch-1.0.0-macOS.dmg">Download for Mac</a><span class="link" style="color:var(--muted)">Free</span></div>
+          <p class="req">macOS 12 or later · Apple silicon and Intel</p>
+          <div class="shot"><img src="ui/music.webp" width="2160" height="702" alt="The Music tab on Mac: album cover, controls and lyrics"></div>
+        </article>
       </div>
-      <div class="steps">
-        <div class="step reveal">
-          <h3>Download.</h3>
-          <p>Get the installer (<b>.msi</b>), the portable <b>.exe</b> or the Mac <b>.dmg</b> from the <a class="link" href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">latest release</a> on GitHub.</p>
-        </div>
-        <div class="step reveal">
-          <h3>Keep it in a folder.</h3>
-          <p>Move it to a folder you keep, such as Documents or a Tools folder. Not Program Files.</p>
-        </div>
-        <div class="step reveal">
-          <h3>Run it.</h3>
-          <p>Double-click <b>Sora.exe</b>. The notch appears at the top of your screen. Click it to open the panel.</p>
-        </div>
+
+      <div class="tw rv">
+        <table class="cmp">
+          <thead><tr><th></th><th>WINDOWS</th><th>MAC</th></tr></thead>
+          <tbody>
+            <tr><th>Get it from</th><td>Microsoft Store</td><td>GitHub, as a .dmg</td></tr>
+            <tr><th>Works on</th><td>Windows 10 and 11</td><td>macOS 12 or later</td></tr>
+            <tr><th>Home, Music, Tray, Send, Board</th><td class="yes">✓</td><td class="yes">✓</td></tr>
+            <tr><th>AI Agent</th><td class="yes">✓</td><td class="yes">✓</td></tr>
+            <tr><th>Send with LocalSend, Quick Share or a QR code</th><td class="yes">✓</td><td class="yes">✓</td></tr>
+            <tr><th>Updates</th><td>Through the Store</td><td>A daily check that installs only a signed update</td></tr>
+            <tr><th>Code signing</th><td>Signed by the Store</td><td>Not yet. Gatekeeper may ask you to confirm</td></tr>
+            <tr><th>Show or hide shortcut</th><td>Ctrl + Alt + Space</td><td>Cmd + Shift + Space</td></tr>
+            <tr><th>Free, no account, no tracking</th><td class="yes">✓</td><td class="yes">✓</td></tr>
+            <tr><th>Open source (GPL-3.0)</th><td class="yes">✓</td><td class="yes">✓</td></tr>
+          </tbody>
+        </table>
       </div>
-      <div class="note reveal" role="note">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4m0 3h.01"/></svg>
-        <div>
-          <h3>Windows protected your PC?</h3>
-          <p>The download is not code-signed yet, so SmartScreen may warn the first time you run it. Click <b>More info</b>, then <b>Run anyway</b>. The release page lists the SHA-256 checksum if you want to verify the file.</p>
-        </div>
-      </div>
-      <p class="reqs">Requires Windows 10 (version 1903) or Windows 11, x64, and the Microsoft WebView2 Runtime (included in Windows 11).</p>
+      <p class="note rv">Chat in the notch and the Meeting recorder are beta features of the GitHub version for Windows, which also has a portable .exe. Find it with the source code on <a class="link" href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">GitHub</a>.</p>
     </div>
   </section>
 
-  <section id="faq">
+  <section class="faq" id="faq">
     <div class="wrap">
-      <div class="head reveal">
-        <h2>Questions? Answers.</h2>
+      <div class="fhead rv">
+        <h2>FAQ</h2>
+        <p>Questions? <a href="https://github.com/Aqmilo-Works/sora-notch/issues">Open an issue</a>, read the <a href="https://github.com/Aqmilo-Works/sora-notch/blob/main/LICENSE">license</a>, or view the <a href="privacy.html">privacy policy</a>.</p>
       </div>
-      <div class="faq reveal">
-        <details>
-          <summary>Is Sora free?</summary>
-          <p>Yes. Sora is free and open source under the GPL-3.0 license. There are no ads and no paid tier.</p>
-        </details>
-        <details>
-          <summary>Does it work on Windows 10?</summary>
-          <p>Yes, on Windows 10 version 1903 or later, and on Windows 11 (x64). It needs the Microsoft WebView2 Runtime, which is already included in Windows 11.</p>
-        </details>
-        <details>
-          <summary>Why does Windows show a SmartScreen warning?</summary>
-          <p>The GitHub download is not code-signed yet. Click More info, then Run anyway. The Microsoft Store version will be signed and update automatically.</p>
-        </details>
-        <details>
-          <summary>How do I hide Sora?</summary>
-          <p>Press Ctrl + Alt + Space, or use the tray icon menu. You can change the shortcut in Settings. During full-screen apps and games Sora shrinks into a capsule by itself.</p>
-        </details>
-        <details>
-          <summary>What do I need on my phone to receive files?</summary>
-          <p>The LocalSend app on your phone, or Quick Share on Android. Your phone and PC need to be on the same Wi-Fi network.</p>
-        </details>
-        <details>
-          <summary>Which music apps are supported?</summary>
-          <p>Any player or browser that shows up in the Windows media controls (the media box in the volume flyout).</p>
-        </details>
-        <details>
-          <summary>How do I remove Sora?</summary>
-          <p>Turn off Start with Windows in Settings if you enabled it, quit Sora from the tray icon menu, then delete Sora.exe. To remove your settings and events too, delete its app data folder.</p>
-        </details>
+      <div class="faqbox rv">
+        <div class="fl">
+          <details name="faq"><summary>Is Sora really free?</summary><p>Yes. It is free and open source under GPL-3.0, with no ads and no paid tier.</p></details>
+          <details name="faq"><summary>Does it send my data anywhere?</summary><p>There is no account and no analytics. Sora goes online only for features you use, such as the weather for the city you chose or lyrics for the song that is playing. Your events, timer, settings and tray stay on your computer, and files are never uploaded.</p></details>
+          <details name="faq"><summary>My Mac says it cannot verify Sora.</summary><p>The Mac app is not code-signed yet. Open System Settings, then Privacy &amp; Security, and choose Open Anyway the first time.</p></details>
+          <details name="faq"><summary>How do I hide Sora?</summary><p>Press Ctrl + Alt + Space on Windows or Cmd + Shift + Space on a Mac, or use the menu bar or tray icon. In full-screen apps and games Sora hides itself into a small capsule.</p></details>
+          <details name="faq"><summary>What do I need on my phone to receive files?</summary><p>LocalSend, or Quick Share on Android, on the same Wi-Fi as your computer. For an iPhone or a Mac you scan a QR code and type a 6-digit code, with no app.</p></details>
+          <details name="faq"><summary>Which music apps work?</summary><p>Any player or browser that shows up in your system's media controls, such as Spotify.</p></details>
+        </div>
+        <div class="fr" aria-hidden="true">
+          <span class="ftitle">FAQ</span>
+          <img class="p1" src="ui/home.webp" width="2160" height="702" loading="lazy" alt="">
+          <img class="p2" src="ui/music.webp" width="2160" height="702" loading="lazy" alt="">
+        </div>
       </div>
     </div>
   </section>
 
-  <section class="final wrap reveal">
-    <div class="notch" aria-hidden="true">
-      <svg viewBox="0 0 92 40"><rect class="eye" x="14" y="6" width="9" height="20" rx="4.5" fill="#fff"/><rect class="eye" x="69" y="6" width="9" height="20" rx="4.5" fill="#fff"/><path d="M33 23q13 12 26 0" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>
-    </div>
-    <h2>Say hi to Sora.</h2>
-    <p>Free. No account. No ads. No tracking.</p>
-    <div class="cta">
-      <a class="btn btn-dark" href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">Download for Windows</a>
-      <a class="link" href="https://github.com/Aqmilo-Works/sora-notch">View source on GitHub</a>
-    </div>
-    <p class="soon" style="margin-top:22px;font-size:14px">Coming soon to Microsoft Store</p>
-  </section>
 </main>
 
 <footer>
   <div class="wrap">
     <div class="fgrid">
-      <div>
-        <a class="brand" href="/"><img src="/img/icon.png" alt="" width="26" height="26">Sora Notch</a>
-        <p class="fine">A friendly notch for Windows and macOS. © 2026 Aqmilo Works. Sora is not affiliated with Microsoft, Google or any music or lyrics service.</p>
-      </div>
-      <div>
-        <h4>Product</h4>
-        <ul>
-          <li><a href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">Download</a></li>
-          <li><a href="https://github.com/Aqmilo-Works/sora-notch">GitHub</a></li>
-          <li><a href="mailto:aqmilooooo@gmail.com">aqmilooooo@gmail.com</a></li>
-        </ul>
-      </div>
-      <div>
-        <h4>Legal</h4>
-        <ul>
-          <li><a href="/privacy">Privacy Policy</a></li>
-          <li><a href="https://github.com/Aqmilo-Works/sora-notch/blob/main/LICENSE">License: GPL-3.0</a></li>
-        </ul>
-      </div>
+      <div><small>Say hello</small><div class="big">Sora Notch</div><p class="brandline">A friendly notch for Windows and Mac.</p></div>
+      <div><small>Get it</small><a href="https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct">Windows (Microsoft Store)</a><a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.0.0/SoraNotch-1.0.0-macOS.dmg">Mac (.dmg)</a><a href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">All downloads</a></div>
+      <div><small>Help</small><a href="#faq">Questions</a><a href="https://github.com/Aqmilo-Works/sora-notch/issues">Report a problem</a></div>
+      <div><small>Legal</small><a href="privacy.html">Privacy</a><a href="https://github.com/Aqmilo-Works/sora-notch/blob/main/LICENSE">GPL-3.0 license</a></div>
     </div>
-    <div class="wordmark" aria-hidden="true">Sora Notch</div>
+    <div class="fbar"><span>© 2026 Sora Notch</span><span><a href="https://github.com/Aqmilo-Works/sora-notch">GitHub</a></span></div>
   </div>
+  <div class="mark" aria-hidden="true"><span>Sora Notch</span></div>
 </footer>
 </body>
 </html>

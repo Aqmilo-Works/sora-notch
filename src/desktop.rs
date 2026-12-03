@@ -37,6 +37,15 @@ pub struct Preferences { pub shortcut: String, pub hide_maximized: bool, pub gam
  pub meeting_language: String,
  /// Meeting transcripts: names and terms Whisper should spell right, comma separated ("QRIS, Kopi Nusantara").
  pub meeting_words: String,
+ pub meeting_package: String,
+ pub meeting_realtime: bool,
+ pub meeting_source: String,
+ pub meeting_cloud_audio: bool,
+ pub meeting_cloud_target: String,
+ pub meeting_speech_service: String,
+ pub meeting_speech_model: String,
+ pub meeting_asr: String,
+ pub meeting_summary: String,
  }
 /// Show or hide the notch. On a Mac, Control+Option+Space already switches input sources: Command+Shift+Space there.
 const DEFAULT_SHORTCUT:&str=if cfg!(win){"Ctrl+Alt+Space"}else{"Cmd+Shift+Space"};
@@ -51,9 +60,11 @@ fn for_this_os(mut p:Preferences)->Preferences{
  if p.notice_size!="large" {p.notice_size="small".into();}
  p
 }
-impl Default for Preferences { fn default()->Self { Self{shortcut:DEFAULT_SHORTCUT.into(),notice_size:"small".into(),hide_maximized:false,game_mode:"off".into(),edge_handle:true,notch_position:"center".into(),notch_display:"primary".into(),notch_size:100,feature_agents:false,feature_meeting:false,feature_local_ai:false,feature_whatsapp:false,feature_telegram:false,hide_chat_text:false,agy_approvals:false,agent_usage:false,agent_sounds:true,meeting_language:"auto".into(),meeting_words:String::new()} } }
+impl Default for Preferences { fn default()->Self { Self{shortcut:DEFAULT_SHORTCUT.into(),notice_size:"small".into(),hide_maximized:false,game_mode:"off".into(),edge_handle:true,notch_position:"center".into(),notch_display:"primary".into(),notch_size:100,feature_agents:false,feature_meeting:false,feature_local_ai:false,feature_whatsapp:false,feature_telegram:false,hide_chat_text:false,agy_approvals:false,agent_usage:false,agent_sounds:true,meeting_language:"auto".into(),meeting_words:String::new(),meeting_package:String::new(),meeting_realtime:false,meeting_source:"local".into(),meeting_cloud_audio:false,meeting_cloud_target:String::new(),meeting_speech_service:String::new(),meeting_speech_model:String::new(),meeting_asr:String::new(),meeting_summary:String::new()} } }
 /// The saved preferences (defaults when they cannot be read).
-pub fn preferences(app:&tauri::AppHandle)->Preferences{app.try_state::<Desktop>().and_then(|d|d.config.lock().ok().map(|c|c.preferences.clone())).unwrap_or_default()}
+pub fn preferences(app:&tauri::AppHandle)->Preferences{
+ #[cfg(test)] if let Some(p)=app.try_state::<Preferences>() {return p.inner().clone()}
+ app.try_state::<Desktop>().and_then(|d|d.config.lock().ok().map(|c|c.preferences.clone())).unwrap_or_default()}
 /// Position, display and size of the notch, as saved.
 pub fn notch_layout(app:&tauri::AppHandle)->(String,String,u32){app.state::<Desktop>().config.lock().map(|c|{let p=&c.preferences;(p.notch_position.clone(),p.notch_display.clone(),p.notch_size)}).unwrap_or_else(|_|{let p=Preferences::default();(p.notch_position,p.notch_display,p.notch_size)})}
 /// The Size slider is being dragged: show that size without saving it (None ends the preview).
@@ -149,7 +160,14 @@ pub fn reveal(app:&tauri::AppHandle){
  if let Some(w)=app.get_webview_window("main"){let _=w.emit("panel-peek",());}
  crate::notch_ui::peek();
 }
+/// Game Mode keeps still (no clicks on the bump, no hover, no drag watch) only while something fills the screen: under
+/// "always" on the desktop the bump is clicked and offers itself to a dragged file.
+fn is_quiet(game_mode:&str,suppressed:bool,fullscreen:bool)->bool{game_mode!="off"&&suppressed&&fullscreen}
 fn visibility_target(manual_hidden:bool,automatic_hide:bool)->bool{manual_hidden||automatic_hide}
+/// Maximized windows, games and Game Mode hide Sora; with the top bump on, hidden means the bump. A panel opened from
+/// the bump is left alone until it is closed.
+#[allow(clippy::too_many_arguments)]
+fn wants_hidden(p:&Preferences,max:bool,full:bool,editing:bool,open:bool,manual:bool,now:u64,until:u64)->bool{visibility_target(manual,should_hide(p,max,full,editing||(p.edge_handle&&open),now,until))}
 fn toggle_shortcut(app:&tauri::AppHandle){if app.state::<Desktop>().suppressed.load(Ordering::SeqCst){reveal(app);}else{hide_now(app);}}
 /// Hidden on purpose (the shortcut, or a click outside the mini notch with the floating notch on): stays so until shown again.
 pub fn hide_now(app:&tauri::AppHandle){let state=app.state::<Desktop>();if state.suppressed.load(Ordering::SeqCst){return}state.manual_hidden.store(true,Ordering::SeqCst);state.peek_until.store(0,Ordering::SeqCst);state.reveal.store(false,Ordering::SeqCst);state.suppressed.store(true,Ordering::SeqCst);transition_visibility(app,true);}
@@ -203,8 +221,17 @@ pub fn enter_edge(app:&tauri::AppHandle)->Result<(),String>{
 pub fn leave_edge(app:&tauri::AppHandle){
  if app.state::<Desktop>().edge.swap(false,Ordering::SeqCst){if let Some(w)=app.get_webview_window("main"){let _=w.set_ignore_cursor_events(false);let _=w.emit("edge-mode",false);}}
 }
-fn apply_edge(app:&tauri::AppHandle,prefs:&Preferences){
- if !app.state::<Desktop>().suppressed.load(Ordering::SeqCst){return}
+/// Sora counts as hidden (bump or out of view). A panel opened without a reveal goes back there when it closes.
+pub fn hidden(app:&tauri::AppHandle)->bool{app.state::<Desktop>().suppressed.load(Ordering::SeqCst)}
+/// A save re-applies the hidden state, but never over an open panel (a file offer or an agent opened it).
+fn rehide(suppressed:bool,open:bool)->bool{suppressed&&!open}
+/// The Top bump switch: on, the notch goes into the bump; off, it comes back unless something keeps Sora hidden.
+fn switched_hides(p:&Preferences,max:bool,full:bool)->bool{p.edge_handle||policy(p,max,full)}
+fn apply_edge(app:&tauri::AppHandle,prefs:&Preferences,switched:bool,fg:(bool,bool)){
+ let state=app.state::<Desktop>();
+ // The Top bump switch shows itself at once (shown and then hidden again would flash under Game Mode).
+ if switched{let hide=switched_hides(prefs,fg.0,fg.1);state.manual_hidden.store(false,Ordering::SeqCst);state.peek_until.store(0,Ordering::SeqCst);state.suppressed.store(hide,Ordering::SeqCst);transition_visibility(app,hide);return}
+ if !rehide(state.suppressed.load(Ordering::SeqCst),crate::notch_ui::panel_open()){return}
  if crate::notch_ui::enabled(){crate::notch_ui::set_visible(false);return}
  if prefs.edge_handle{let _=enter_edge(app);}else{leave_edge(app);if let Some(w)=app.get_webview_window("main"){let _=w.hide();}}
 }
@@ -213,6 +240,13 @@ fn apply_edge(app:&tauri::AppHandle,prefs:&Preferences){
 fn in_edge_zone(cx:i32,top:i32,k:f64,cursor:(i32,i32))->bool{
  let (dx,dy)=((cursor.0-cx).abs() as f64,(cursor.1-top) as f64);
  dx<=(32.0+5.0)*k&&dy>=-2.0&&dy<=(8.0+10.0+5.0)*k
+}
+/// Where a dragged file counts as aimed at the notch: 200 px either side of its centre, from the top of the screen to a
+/// little under the notch as it is now (at least a 48 px strip), times the display scale `k`.
+fn in_drop_zone(cx:i32,top:i32,bottom:i32,k:f64,cursor:(i32,i32))->bool{
+ let reach=(bottom.max(top+(24.0*k) as i32)-top) as f64+24.0*k;
+ let (dx,dy)=((cursor.0-cx).abs() as f64,(cursor.1-top) as f64);
+ dx<=200.0*k&&dy>=-2.0&&dy<=reach
 }
 pub fn collapsed(app:&tauri::AppHandle){let state=app.state::<Desktop>();if !DRAG_ACTIVE.load(Ordering::SeqCst){state.reveal.store(false,Ordering::SeqCst);}if !state.suppressed.load(Ordering::SeqCst){state.peek_until.fetch_max(now_ms()+2_500,Ordering::SeqCst);}}
 /// Window classes of the switcher and shell overlays; while one of them is in front the previous verdict stands.
@@ -231,22 +265,23 @@ pub fn start(app:&tauri::AppHandle)->Result<(),Box<dyn std::error::Error>>{
    let next=if changed{register(&update.prefs.shortcut,next_id)}else{Ok(active)};
    let result=match next{Err(e)=>Err(e),Ok(next_active)=>{
     let saved=serde_json::to_vec_pretty(&update.prefs).map_err(|e|e.to_string()).and_then(|bytes|{let temp=path.with_extension("tmp");std::fs::write(&temp,bytes).and_then(|_|std::fs::rename(temp,&path)).map_err(|e|e.to_string())});
-    match saved{Err(e)=>{if changed&&next_active{unregister(next_id);}Err(e)},Ok(())=>{if changed{if active{unregister(id);}id=next_id;active=next_active;}let edge_changed=prefs.edge_handle!=update.prefs.edge_handle;let layout_changed=(&prefs.notch_position,&prefs.notch_display,prefs.notch_size)!=(&update.prefs.notch_position,&update.prefs.notch_display,update.prefs.notch_size);prefs=update.prefs;let snapshot=Snapshot{preferences:prefs.clone(),shortcut_active:active};*app.state::<Desktop>().config.lock().unwrap()=snapshot.clone();if layout_changed{crate::notch_ui::relayout();}if edge_changed{if let Some(w)=app.get_webview_window("main"){let _=w.emit("edge-preference",prefs.edge_handle);}}apply_edge(&app,&prefs);Ok(snapshot)}}
+    match saved{Err(e)=>{if changed&&next_active{unregister(next_id);}Err(e)},Ok(())=>{if changed{if active{unregister(id);}id=next_id;active=next_active;}let edge_changed=prefs.edge_handle!=update.prefs.edge_handle;let layout_changed=(&prefs.notch_position,&prefs.notch_display,prefs.notch_size)!=(&update.prefs.notch_position,&update.prefs.notch_display,update.prefs.notch_size);prefs=update.prefs;let snapshot=Snapshot{preferences:prefs.clone(),shortcut_active:active};*app.state::<Desktop>().config.lock().unwrap()=snapshot.clone();if layout_changed{crate::notch_ui::relayout();}if edge_changed{if let Some(w)=app.get_webview_window("main"){let _=w.emit("edge-preference",prefs.edge_handle);}}apply_edge(&app,&prefs,edge_changed,last_fg);Ok(snapshot)}}
    }};let _=update.reply.send(result);
   }
   for _ in 0..hotkey_hits(id){toggle_shortcut(&app);}
   let own=own_window(&app);
   if tick%5==0{if let Some(hwnd)=own{{if let Some(seen)=foreground(hwnd){last_fg=seen}
    let(max,full)=last_fg;let state=app.state::<Desktop>();
-   // Floating notch on: other windows (maximized, full screen, an empty desktop) never change the notch; only a click or the shortcut does.
-   let hide=visibility_target(state.manual_hidden.load(Ordering::SeqCst),!prefs.edge_handle&&should_hide(&prefs,max,full,state.reveal.load(Ordering::SeqCst)||DRAG_ACTIVE.load(Ordering::SeqCst),now_ms(),state.peek_until.load(Ordering::SeqCst)));
+   // With the top bump on, the notch shrinks into it but never comes out by itself: that takes a click or the shortcut.
+   let hide=wants_hidden(&prefs,max,full,state.reveal.load(Ordering::SeqCst)||DRAG_ACTIVE.load(Ordering::SeqCst),crate::notch_ui::panel_open(),state.manual_hidden.load(Ordering::SeqCst),now_ms(),state.peek_until.load(Ordering::SeqCst));
    if hide==state.suppressed.load(Ordering::SeqCst){unhide_since=None}
    else if hide{unhide_since=None;state.suppressed.store(true,Ordering::SeqCst);transition_visibility(&app,true);}
    else if edge_enabled(&app){unhide_since=None}
    else{let since=*unhide_since.get_or_insert_with(Instant::now);if since.elapsed()>=Duration::from_millis(UNHIDE_DELAY_MS){unhide_since=None;state.suppressed.store(false,Ordering::SeqCst);transition_visibility(&app,false);}}
   }}}
-  // Game mode with Sora hidden: nothing reacts to the pointer (no capsule hover, no Explorer drag watch) and the loop slows down.
-  let game=prefs.game_mode=="always"||(prefs.game_mode=="auto"&&last_fg.1);let quiet=game&&app.state::<Desktop>().suppressed.load(Ordering::SeqCst);
+  // Game mode with Sora hidden behind something full screen: nothing reacts to the pointer and the loop slows down.
+  let quiet=is_quiet(&prefs.game_mode,app.state::<Desktop>().suppressed.load(Ordering::SeqCst),last_fg.1);
+  crate::notch_ui::game_quiet(quiet);
   if quiet!=quiet_shown{quiet_shown=quiet;if let Some(w)=app.get_webview_window("main"){let _=w.emit("game-mode",quiet);}}
   if !quiet{drag.step(&app);}
   {let state=app.state::<Desktop>();
@@ -272,6 +307,24 @@ pub fn start(app:&tauri::AppHandle)->Result<(),Box<dyn std::error::Error>>{
 #[cfg(test)]mod shortcut_tests{use super::*;#[test]fn custom_ctrl_shortcuts(){for value in ["Ctrl+K","Ctrl+Shift+S","Ctrl+Alt+Space","Ctrl+F12","Ctrl+9"]{assert!(shortcut(value).is_ok(),"{}",value)}let wrong:&[&str]=if cfg!(win){&["Alt+K","Shift+Ctrl+K","Ctrl","Ctrl+Alt+Shift+K","Ctrl+A+B","Cmd+K"]}else{&["Alt+K","Shift+K","Ctrl","Cmd+Cmd+K","Ctrl+A+B","Cmd+Ctrl+Alt+Shift+K"]};for value in wrong{assert!(shortcut(value).is_err(),"{}",value)}if !cfg!(win){for value in ["Cmd+Shift+Space","Shift+Cmd+K","Ctrl+Alt+Space","Cmd+F5"]{assert!(shortcut(value).is_ok(),"{}",value)}}assert!(shortcut(DEFAULT_SHORTCUT).is_ok());}
 #[test]fn beta_features_stay_off_where_they_are_not_offered(){let p=for_this_os(Preferences{feature_meeting:true,feature_whatsapp:true,shortcut:"Ctrl+Alt+Space".into(),..Preferences::default()});let full=crate::platform::BETA&&!crate::STORE;assert_eq!((p.feature_meeting,p.feature_whatsapp),(full,full));assert_eq!(p.shortcut,DEFAULT_SHORTCUT);if !cfg!(win){assert!(!p.edge_handle&&p.game_mode=="off"&&p.notch_size==100);assert_eq!(for_this_os(Preferences{notch_size:30,..Preferences::default()}).notch_size,40);}assert_eq!(for_this_os(Preferences{notice_size:"huge".into(),..Preferences::default()}).notice_size,"small");}#[test]fn peek_holds_ten_seconds(){let p=Preferences{hide_maximized:true,..Preferences::default()};for now in [0,1,9999]{assert!(!should_hide(&p,true,false,false,now,10000));}assert!(should_hide(&p,true,false,false,10000,10000));assert!(!should_hide(&p,true,false,true,12000,10000));}}
 
+#[cfg(test)]mod bump_tests{use super::*;#[test]fn the_bump_follows_maximized_windows_and_games(){
+ let mut p=Preferences{hide_maximized:true,..Preferences::default()};assert!(p.edge_handle);
+ assert!(wants_hidden(&p,true,false,false,false,false,1,0),"a maximized window sends the notch into the bump");
+ assert!(!wants_hidden(&p,true,false,false,true,false,1,0),"not while its panel is open");
+ assert!(!wants_hidden(&p,true,false,false,false,false,1,10),"nor while it was just opened");
+ p.edge_handle=false;assert!(wants_hidden(&p,true,false,false,true,false,1,0),"without the bump as before");
+ p=Preferences{game_mode:"always".into(),..Preferences::default()};assert!(wants_hidden(&p,false,false,false,false,false,1,0));
+ assert!(wants_hidden(&Preferences::default(),false,false,false,false,true,1,0),"hidden on purpose stays hidden");}
+ #[test]fn a_save_never_closes_a_panel_opened_while_hidden(){assert!(rehide(true,false));assert!(!rehide(true,true),"a file offer or an agent opened it");assert!(!rehide(false,false));}
+ #[test]fn quiet_only_while_something_fills_the_screen(){
+  assert!(!is_quiet("always",true,false),"Game Mode Always on the desktop: the bump is clicked and offers itself to a dragged file");
+  assert!(is_quiet("always",true,true)&&is_quiet("auto",true,true));
+  assert!(!is_quiet("off",true,true)&&!is_quiet("auto",false,true)&&!is_quiet("auto",true,false));}
+ #[test]fn the_top_bump_switched_off_does_not_flash_the_notch_under_game_mode(){
+  let p=|edge,mode:&str|Preferences{edge_handle:edge,game_mode:mode.into(),..Preferences::default()};
+  assert!(switched_hides(&p(false,"always"),false,false),"stays out of view, not shown and then hidden");
+  assert!(!switched_hides(&p(false,"off"),false,false),"the notch comes back");assert!(switched_hides(&p(true,"off"),false,false),"into the bump");}}
+
 #[cfg(test)]mod toggle_tests{use super::*;#[test]fn manual_hide_overrides_peek_and_foreground(){let p=Preferences{hide_maximized:true,..Preferences::default()};assert!(visibility_target(true,should_hide(&p,true,false,false,100,10000)));assert!(visibility_target(true,should_hide(&p,false,false,true,20000,10000)));assert!(!visibility_target(false,should_hide(&p,true,false,false,100,10000)));assert!(visibility_target(false,should_hide(&p,true,false,false,10001,10000)));}}
 
 #[cfg(test)]mod edge_tests{use super::*;#[test]fn edge_zone_is_the_capsule(){
@@ -281,6 +334,12 @@ pub fn start(app:&tauri::AppHandle)->Result<(),Box<dyn std::error::Error>>{
  // 150 %: everything 1.5x
  assert!(in_edge_zone(1000,0,1.5,(1054,30))&&!in_edge_zone(1000,0,1.5,(1060,10))&&!in_edge_zone(1000,0,1.5,(1000,36)));}
  #[test]fn notch_placement_defaults_and_validates(){let p:Preferences=serde_json::from_str("{\"shortcut\":\"Ctrl+K\"}").unwrap();assert_eq!((p.notch_position.as_str(),p.notch_display.as_str(),p.notch_size),("center","primary",100));assert!(validate(&p).is_ok());for bad in [Preferences{notch_position:"top".into(),..p.clone()},Preferences{notch_size:101,..p.clone()},Preferences{notch_display:String::new(),..p.clone()}]{assert!(validate(&bad).is_err())}let ok=Preferences{notch_position:"right".into(),notch_size:0,notch_display:"\\\\.\\DISPLAY2".into(),..p};assert!(validate(&ok).is_ok());}
+ #[test]fn a_file_drag_opens_the_tray_only_near_the_notch(){
+ // The capsule (bottom at 18) at 100 %: a drag in the middle of the screen or along the top corners leaves Sora alone.
+ assert!(in_drop_zone(1000,0,18,1.0,(1000,10))&&in_drop_zone(1000,0,18,1.0,(1180,45)),"at and just around the notch");
+ assert!(!in_drop_zone(1000,0,18,1.0,(1000,300))&&!in_drop_zone(1000,0,18,1.0,(1300,10))&&!in_drop_zone(1000,0,18,1.0,(1000,-20)),"away from it");
+ assert!(in_drop_zone(1000,0,230,1.0,(1000,240))&&in_drop_zone(2000,0,18,2.0,(2390,90)),"an open panel's own height; scaled");
+ }
  #[test]fn edge_handle_defaults_on(){assert!(Preferences::default().edge_handle);let p:Preferences=serde_json::from_str("{\"shortcut\":\"Ctrl+K\"}").unwrap();assert!(p.edge_handle&&p.shortcut=="Ctrl+K");}}
 #[cfg(test)]mod tray_tests{use super::*;#[test]fn tray_freshness(){let now=1_000_000_000;assert!(tray_is_fresh(2,now-30_000,now),"recent files: quick open");assert!(!tray_is_fresh(2,now-TRAY_FRESH_MS-1,now),"forgotten files: normal hover");assert!(!tray_is_fresh(0,now-1_000,now),"empty tray");assert!(!tray_is_fresh(3,0,now),"files from an earlier session");}}
 

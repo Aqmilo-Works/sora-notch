@@ -86,6 +86,8 @@ pub(super) fn window_titles() -> HashMap<u32, Vec<String>> {
     map
 }
 pub(super) fn active_audio_pids() -> HashSet<u32> { HashSet::new() }
+// shortcut: no tab recording on the Mac, whose recorder is not offered yet.
+pub(super) fn exe_path(_pid: u32) -> Option<PathBuf> { None }
 pub(super) fn alive(pid: u32) -> bool { unsafe { libc::kill(pid as i32, 0) == 0 } }
 
 /// Float channels at `rate` as 48 kHz 16-bit stereo, and the loudest sample: mono goes to both sides, more channels keep

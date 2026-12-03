@@ -57,7 +57,7 @@ Chat and the meeting recorder are in this GitHub version on Windows, still in be
 - **Home.** Widgets you choose: weather, a week calendar, to-dos, alarms, a focus timer, now playing, market prices, a live system monitor (CPU, GPU, memory, disk, network), screen time, a water reminder and prayer times.
 - **Music.** Now playing from any media app (Spotify, browsers, players), with controls and synced lyrics. Japanese, Korean and Chinese lyrics can switch to romanization.
 - **Tray.** Drag files onto the notch to keep them close, drag them out again when you need them. Right-click a file to convert it (images, video, audio, documents) or send it.
-- **Send.** Send files to your phone over Wi-Fi with LocalSend, with Quick Share on Android, or to an iPhone or Mac through a QR code and a 6-digit code, with no app needed. Nearby devices appear on a small radar. Phones and PCs with LocalSend can also send files to Sora: a notice under the notch asks first (Accept or Deny), and accepted files land in Downloads and the Tray.
+- **Send.** Send files to your phone over Wi-Fi with LocalSend, with Quick Share on Android, or to an iPhone or Mac through a QR code and a 6-digit code, with no app needed. Nearby devices appear on a small radar. Phones and PCs with LocalSend can also send files to Sora: a notice under the notch asks first (Accept or Deny), and accepted files land in Downloads and the Tray. **Sora Contact** (off until you turn it on) sends files from one Sora to another over the internet: add a contact once with an invite code and a 6-digit match, then every transfer asks the receiver first. It is peer to peer and encrypted, and an interrupted transfer continues where it stopped.
 - **Board.** Everything you copy (text, links, images) on a row of cards. Pin it with Keep, preview links, read the text inside a picture (OCR), save or share an item.
 - **AI Agent.** See what Claude Code, Codex, Gemini CLI and Antigravity are doing, approve their actions from the notch, and watch your plan usage.
 - **Stays out of the way.** For full-screen apps and games Sora shrinks into a small capsule at the top edge. Rest the pointer on it to bring Sora back.
@@ -67,7 +67,7 @@ Chat and the meeting recorder are in this GitHub version on Windows, still in be
 **Beta** *(GitHub version, Windows)*
 
 - **Chat in the notch.** Messages from chat apps such as WhatsApp, Telegram and Discord appear in the notch instead of a Windows pop-up, with a 30-day encrypted history. Link WhatsApp or Telegram to reply right from the notch.
-- **Meeting recorder.** Records a call (the app you choose, optionally your microphone), then transcribes it on your PC with speaker labels and writes a summary on your PC or, if you choose, with your own cloud AI key.
+- **Meeting recorder.** Records a call (the app you choose, a single browser tab in Chrome or Edge, or all PC audio, optionally with your microphone) when you press Record, then transcribes it and writes a summary, on your PC or, if you choose and allow it, with a cloud service and your own key. Saved recordings are encrypted on your PC. Share makes a plain M4A or PDF copy, or a password-protected ZIP.
 
 ## Install
 
@@ -88,7 +88,7 @@ Sora (the installer, the portable copy and the Mac app) looks for a new version 
 
 **Uninstall:** Windows Settings > Apps for the installer and the Store version; Settings > General > Uninstall Sora for the portable copy and on a Mac. Either way all of Sora's data goes too, so a new install starts fresh.
 
-Requirements: Windows 10 (version 1903) or Windows 11, x64, with the Microsoft WebView2 Runtime (included in Windows 11); or macOS 12 or later. The release files are not code-signed, so Windows SmartScreen or macOS Gatekeeper may ask you to confirm. The meeting recorder and the chat apps are in this GitHub version on Windows only; the Store version and the Mac app leave them out.
+Requirements: Windows 10 (version 1903) or Windows 11, x64, with the Microsoft WebView2 Runtime (included in Windows 11); or macOS 12 or later. New features are built and tested on Windows first: Sora Contact is not tested on a Mac yet, and the Mac app may lag behind the Windows version. The release files are not code-signed, so Windows SmartScreen or macOS Gatekeeper may ask you to confirm. The meeting recorder and the chat apps are in this GitHub version on Windows only; the Store version and the Mac app leave them out.
 
 ## Using Sora
 
@@ -117,6 +117,7 @@ Sora has no analytics and no account system; the only Sora-run servers are stati
 | Lyrics | [LRCLIB](https://lrclib.net), Lyrics.ovh, NetEase Cloud Music, QQ Music | Title, artist and album of the song that is playing. |
 | Link previews | The linked website | A plain request for a link you copied. |
 | Send | Your own devices on your local network | The files you choose, directly from PC to phone. The iPhone/Mac QR page is static (send.soranotch.com, with Cloudflare DNS); it only learns a random name and your local address. |
+| Sora Contact (off by default) | The public relay and discovery servers of [iroh](https://www.iroh.computer) | This computer's public key and network addresses, to help two Sora computers find each other. Files go directly between them and are never sent to these servers. |
 | Meeting recorder | GitHub, Hugging Face | Downloads of the transcript and summary models you choose to install. |
 | Cloud summaries (off by default) | The AI service you pick | The transcript of one meeting, only when you click Summarize. |
 | WhatsApp, Telegram (GitHub edition, only if you link them) | WhatsApp, Telegram | Your messages, as the official apps send them. WhatsApp is an unofficial connection. |
@@ -182,8 +183,9 @@ The Store edition is built from the `Sora-Public` copy of this code (`--features
 - Converters: [FFmpeg](https://ffmpeg.org) (GPLv3 build by gyan.dev) and [ImageMagick](https://imagemagick.org), unchanged. Licenses and source links are inside each bundle in `data/converter/`.
 - Romanization: Kuroshiro, Kuromoji, es-hangul and pinyin-pro. See `ui/vendor/licenses/`.
 - Player, browser and chat app icons: [Simple Icons](https://simpleicons.org) (CC0), plus the apps' own icons for Meeting and music players. Trademarks belong to their owners. See `ui/logos/`.
-- Meeting: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and the Whisper models (MIT), Silero VAD (MIT), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the Qwen3.5 models (Apache-2.0), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with pyannote segmentation (MIT) and 3D-Speaker (Apache-2.0). They are downloaded on request; the Vulkan build of ggml for Whisper inside Sora is built from the same MIT source.
-- Chat: [whatsmeow](https://github.com/tulir/whatsmeow) (MPL-2.0) and [TDLib](https://github.com/tdlib/td) (BSL-1.0), as separate helper programs packed into the GitHub build.
+- Sora Contact: [iroh](https://github.com/n0-computer/iroh) (Apache-2.0 or MIT) for the peer-to-peer connection.
+- Meeting: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and the Whisper models (MIT), Silero VAD (MIT), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the Qwen3-ASR and Qwen3.5 models (Apache-2.0), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with pyannote segmentation (MIT) and 3D-Speaker (Apache-2.0). They are downloaded on request; the Vulkan build of ggml for Whisper inside Sora is built from the same MIT source.
+- Chat: [whatsmeow](https://github.com/tulir/whatsmeow) (MPL-2.0) and [TDLib](https://github.com/tdlib/td) (BSL-1.0), as separate helper programs packed into the GitHub build. The WhatsApp helper includes libsignal (GPL-3.0); its source is in `whatsapp/` and all license texts are in `THIRD-PARTY-NOTICES.md`.
 - Weather data by [Open-Meteo](https://open-meteo.com). Lyrics by [LRCLIB](https://lrclib.net) and other lyric providers.
 
 Sora is not affiliated with Microsoft, Google, Spotify, WhatsApp, Telegram, Anthropic, OpenAI or any music, lyrics or chat service. WhatsApp support uses an unofficial connection, and WhatsApp may limit accounts that use one. Quick Share support is an independent, interoperable implementation and may stop working if Google changes the protocol.

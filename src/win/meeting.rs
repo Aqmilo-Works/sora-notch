@@ -3,6 +3,18 @@
 use super::*;
 
 use windows::{core::{implement, Interface, HSTRING, PCWSTR, PWSTR}, Win32::{Foundation::{CloseHandle, BOOL, HANDLE, HWND, LPARAM, TRUE}, Media::Audio::*, System::{Com::{CoCreateInstance, CoInitializeEx, IAgileObject, CLSCTX_ALL, COINIT_MULTITHREADED}, Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS}, Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ}, Threading::{CreateEventW, GetExitCodeProcess, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION}}, UI::{Shell::{FOLDERID_Documents, SHGetKnownFolderPath, KF_FLAG_DEFAULT}, WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible}}}};
+/// A disconnected network is authoritative. A failed query or a LAN connection is inconclusive.
+pub(super) fn network_disconnected() -> bool {
+    use windows::Win32::{Networking::NetworkListManager::{INetworkListManager, NetworkListManager},
+        System::Com::{CoUninitialize, CLSCTX_ALL}};
+    unsafe {
+        if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() { return false; }
+        let manager: windows::core::Result<INetworkListManager> = CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL);
+        let offline = manager.and_then(|m| m.IsConnected()).is_ok_and(|connected| connected.0 == 0);
+        CoUninitialize();
+        offline
+    }
+}
 /// The Windows build number ("CurrentBuildNumber"), 0 when unknown.
 pub fn windows_build() -> u32 {
     unsafe {
@@ -110,6 +122,17 @@ pub(super) unsafe fn open(source: Source) -> Result<(IAudioClient, IAudioCapture
     let capture = client.GetService::<IAudioCaptureClient>().map_err(|e| e.message().to_string())?;
     Ok((client, capture, event))
 }
+/// The full path of a process's program.
+pub(super) fn exe_path(pid: u32) -> Option<PathBuf> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = windows::Win32::System::Threading::QueryFullProcessImageNameW(h, windows::Win32::System::Threading::PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(h);
+        ok.then(|| PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
+    }
+}
 pub(super) fn alive(pid: u32) -> bool {
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
@@ -182,7 +205,10 @@ pub(super) fn run_capture(source: Source, path: PathBuf, live: Arc<Live>, ready:
         }
         let _ = client.Stop();
         let _ = CloseHandle(event);
-        if let Some(f) = &failure { if let Ok(mut e) = live.error.lock() { if e.is_empty() { *e = f.clone(); } } live.stop.store(true, Ordering::SeqCst); }
+        if let Some(f) = &failure {
+            if let Ok(mut e) = live.error.lock() { *e = if is_mic {format!("Microphone stopped: {f}. Meeting audio continues.")} else {f.clone()}; }
+            if !is_mic { live.stop.store(true, Ordering::SeqCst); }
+        }
         wav.finish().map_err(|e| format!("Could not finish the file: {e}"))
     }
 }

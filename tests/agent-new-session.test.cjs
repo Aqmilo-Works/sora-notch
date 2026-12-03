@@ -17,16 +17,24 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
       window.__calls.push([name,a]);
       if(name==='labs_state')return{agents:true,meeting:false,local_ai:false};
       if(name==='agents_state'||name==='agent_pending')return[];
-      if(name==='agent_hooks')return{claude_code:true,codex:true};
+      if(name==='agent_hooks')return window.__hooks||{claude_code:true,codex:true,stale:[]};
       if(name==='agent_folders')return['C:\\w\\korus','C:\\w\\sora'];
       if(name==='agent_launchers')return window.__launchers;
       if(name==='agent_new_session')return null;
-      if(name==='monitors'||name==='shelf_list'||name==='board_list'||name==='history_list'||name==='app_marks')return[];
+      // The marks of Claude and Gemini come from Rust and may arrive after the tab is already drawn.
+      if(name==='app_marks'){await new Promise(r=>setTimeout(r,3000));return['Claude','Gemini'].map(n=>({name:n,path:'M12 2 22 12 12 22 2 12Z',color:0,fg:0}))}
+      if(name==='monitors'||name==='shelf_list'||name==='board_list'||name==='history_list')return[];
       if(name==='desktop_preferences')return{preferences:{},shortcut_active:true};return null}}};
   });
   await page.goto('http://127.0.0.1:18782/index.html?panel=1&scale=1&tab=home');await page.addStyleTag({content:'html,body{background:#000!important}'});
   await page.waitForSelector('#home.active');await page.evaluate(()=>window.__emit('panel-show'));await page.waitForTimeout(400);
   await page.click('[data-tab=agents]');await page.waitForSelector('#agents.active');await page.waitForTimeout(900);
+  await page.waitForFunction(()=>document.querySelectorAll('.ai-orbit .lb-mark i').length===3,null,{timeout:6000}).catch(()=>{});
+  assert.deepEqual(await page.locator('.ai-orbit .lb-mark').evaluateAll(t=>t.map(x=>x.querySelector('i')?'logo':x.textContent)),['logo','logo','logo'],'Claude, OpenAI and Gemini show their logos, not initials');
+  await page.waitForTimeout(1200);
+  // The three marks ride one circle: the same distance from the centre they turn around, or they look like they wobble.
+  const radii=await page.evaluate(()=>{const mid=e=>{const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]},o=mid(document.querySelector('.ai-orbit'));return[...document.querySelectorAll('.ai-orbit .lb-mark')].map(m=>{const p=mid(m);return Math.round(Math.hypot(p[0]-o[0],p[1]-o[1])*10)/10})});
+  assert.ok(radii.length===3&&Math.max(...radii)-Math.min(...radii)<.6,'one orbit for all three: '+radii);console.log('orbit radii',radii.join(' '));
   await page.screenshot({path:path.join(artifacts,'agent-idle.png')});
   const main=await page.locator('#ai-main').boundingBox(),orbit=await page.locator('.ai-orbit').boundingBox();
   assert.ok(orbit.x-14>=main.x-1,'the orbit and its swinging marks stay inside the column');
@@ -52,6 +60,11 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
   await page.fill('.ai-input','x');await page.click('#ai-main button:has-text("Start")');await page.waitForTimeout(150);
   assert.equal(await page.evaluate(()=>window.__calls.filter(c=>c[0]==='agent_new_session').pop()[1].agent),'claude-code');
 
+  // Only stale hooks (a removed Sora): the tab sends you to Settings instead of waiting for agents that cannot arrive.
+  await page.evaluate(()=>{window.__hooks={claude_code:false,codex:false,stale:['codex']}});
+  await page.click('[data-tab=home]');await page.waitForTimeout(300);await page.click('[data-tab=agents]');
+  await page.waitForFunction(()=>document.querySelector('#ai-main .ai-empty')?.textContent==='No agent connected');
+  await page.waitForTimeout(600);await page.screenshot({path:path.join(artifacts,'agent-stale.png')});
   assert.equal(await page.locator('#agents select, #agents input[type=checkbox], #agents input[type=range]').count(),0,'no classic controls');
   assert.deepEqual(errors,[]);
   console.log('agent-new-session PASS');

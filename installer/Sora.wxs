@@ -15,6 +15,9 @@
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Aqmilo-Works/sora-notch" />
     <Icon Id="SoraIcon" SourceFile="$(var.Icon)" />
     <Property Id="ARPPRODUCTICON" Value="SoraIcon" />
+    <!-- The uninstall page's two tick boxes (1 = delete). A silent uninstall keeps the defaults: everything goes. -->
+    <Property Id="DELETEDATA" Value="1" />
+    <Property Id="DELETEMODELS" Value="1" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
@@ -54,17 +57,33 @@
     </Property>
     <CustomAction Id="CloseSora" Directory="SystemFolder" ExeCommand="&quot;[SystemFolder]taskkill.exe&quot; /F /IM Sora.exe" Execute="immediate" Return="ignore" />
     <CustomAction Id="DropStartup" Directory="SystemFolder" ExeCommand="&quot;[SystemFolder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Sora /f" Execute="immediate" Return="ignore" />
+    <!-- Before anything is deleted, as with Settings > Uninstall Sora: the coding agents' hooks that call Sora come out (Sora.exe does
+         it and exits). With "Delete my Sora data" ticked the sealed meeting recordings are opened into plain files too, because
+         their key goes with the data; otherwise they stay sealed for a reinstall. -->
+    <CustomAction Id="DropHooks" FileKey="SoraExe" ExeCommand="--before-uninstall" Execute="immediate" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="UnlockHooks" FileKey="SoraExe" ExeCommand="--before-uninstall --unlock-recordings" Execute="immediate" Impersonate="yes" Return="ignore" />
     <CustomAction Id="LaunchSora" FileKey="SoraExe" ExeCommand="" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
-    <!-- Uninstall (not an upgrade) leaves nothing behind, so a new install starts from the first-run setup: Sora's data
-         (%APPDATA%\com.nook.desktop) and its cache and web data (%LOCALAPPDATA%\com.nook.desktop), without a console window. -->
-    <SetProperty Id="WixQuietExecCmdLine" Value="&quot;[SystemFolder]cmd.exe&quot; /d /c rmdir /s /q &quot;[AppDataFolder]com.nook.desktop&quot; &amp; rmdir /s /q &quot;[LocalAppDataFolder]com.nook.desktop&quot;"
-                 After="InstallFinalize" Sequence="execute">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</SetProperty>
+    <!-- Uninstall (not an upgrade) with the two tick boxes of the uninstall page. Run last, after the program is gone, so a cancelled
+         uninstall loses nothing. The cache Sora rebuilds on its own (converter, the chat helpers it unpacks, update leftovers) always
+         goes; "Delete my Sora data" removes the rest of the data folders (settings, calendar, chat, keys; %APPDATA% and
+         %LOCALAPPDATA%\com.nook.desktop) so a new install starts fresh; "Delete downloaded AI models" removes local-ai.
+         No console window shows. -->
+    <SetProperty Id="WixQuietExecCmdLine" Action="SetWipeAll" Value="&quot;[SystemFolder]cmd.exe&quot; /d /c rmdir /s /q &quot;[AppDataFolder]com.nook.desktop&quot; &amp; rmdir /s /q &quot;[LocalAppDataFolder]com.nook.desktop&quot;"
+                 After="InstallFinalize" Sequence="execute">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND DELETEDATA=&quot;1&quot; AND DELETEMODELS=&quot;1&quot;</SetProperty>
+    <SetProperty Id="WixQuietExecCmdLine" Action="SetWipeKeepModels" Value="&quot;[SystemFolder]cmd.exe&quot; /d /c (for /d %d in (&quot;[AppDataFolder]com.nook.desktop\*&quot;) do @if /i not &quot;%~nxd&quot;==&quot;local-ai&quot; rmdir /s /q &quot;%d&quot;) &amp; del /f /q &quot;[AppDataFolder]com.nook.desktop\*&quot; &amp; rmdir /s /q &quot;[LocalAppDataFolder]com.nook.desktop&quot;"
+                 After="SetWipeAll" Sequence="execute">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND DELETEDATA=&quot;1&quot; AND NOT DELETEMODELS=&quot;1&quot;</SetProperty>
+    <SetProperty Id="WixQuietExecCmdLine" Action="SetWipeModels" Value="&quot;[SystemFolder]cmd.exe&quot; /d /c rmdir /s /q &quot;[AppDataFolder]com.nook.desktop\local-ai&quot; &amp; rmdir /s /q &quot;[LocalAppDataFolder]com.nook.desktop\converter&quot; &amp; rmdir /s /q &quot;[LocalAppDataFolder]com.nook.desktop\meeting-work&quot; &amp; rmdir /s /q &quot;[AppDataFolder]com.nook.desktop\modules&quot; &amp; rmdir /s /q &quot;[AppDataFolder]com.nook.desktop\updates&quot;"
+                 After="SetWipeKeepModels" Sequence="execute">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT DELETEDATA=&quot;1&quot; AND DELETEMODELS=&quot;1&quot;</SetProperty>
+    <SetProperty Id="WixQuietExecCmdLine" Action="SetWipeCache" Value="&quot;[SystemFolder]cmd.exe&quot; /d /c rmdir /s /q &quot;[LocalAppDataFolder]com.nook.desktop\converter&quot; &amp; rmdir /s /q &quot;[LocalAppDataFolder]com.nook.desktop\meeting-work&quot; &amp; rmdir /s /q &quot;[AppDataFolder]com.nook.desktop\modules&quot; &amp; rmdir /s /q &quot;[AppDataFolder]com.nook.desktop\updates&quot;"
+                 After="SetWipeModels" Sequence="execute">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT DELETEDATA=&quot;1&quot; AND NOT DELETEMODELS=&quot;1&quot;</SetProperty>
     <CustomAction Id="WipeData" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" />
     <InstallExecuteSequence>
       <!-- A running Sora (installed or portable) is closed before its files are replaced or removed. -->
       <Custom Action="CloseSora" Before="InstallValidate">1</Custom>
+      <Custom Action="DropHooks" After="CloseSora">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT DELETEDATA="1"</Custom>
+      <Custom Action="UnlockHooks" After="CloseSora">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND DELETEDATA="1"</Custom>
       <Custom Action="DropStartup" After="InstallFinalize">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND STARTUPCMD ~&gt;&lt; INSTALLFOLDER</Custom>
-      <Custom Action="WipeData" After="SetWixQuietExecCmdLine">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="WipeData" After="SetWipeCache">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
     </InstallExecuteSequence>
 
     <!-- The wizard: Welcome, Destination folder, Ready, progress, Finish with "Launch Sora Notch". No licence page. -->
@@ -78,6 +97,30 @@
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2">NOT Installed</Publish>
       <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2">1</Publish>
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchSora" Order="999">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
+
+      <!-- Uninstall from Settings > Apps (or the Start menu) opens this page first: two tick boxes say what goes, and Cancel keeps everything. -->
+      <Dialog Id="UninstallDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Uninstall Sora Notch" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="Choose what happens to your data." />
+        <Control Id="Intro" Type="Text" X="20" Y="56" Width="330" Height="16" Transparent="yes" NoPrefix="yes" Text="Sora Notch will be removed from this PC. Tick what you want deleted too:" />
+        <Control Id="DeleteData" Type="CheckBox" X="20" Y="77" Width="330" Height="12" Property="DELETEDATA" CheckBoxValue="1" Text="Delete my Sora data" />
+        <Control Id="DeleteDataInfo" Type="Text" X="36" Y="91" Width="314" Height="24" Transparent="yes" NoPrefix="yes" Text="Settings, calendar, to-dos, alarms, clipboard board, chat sessions and history, and your Sora Contact keys." />
+        <Control Id="DeleteModels" Type="CheckBox" X="20" Y="124" Width="330" Height="12" Property="DELETEMODELS" CheckBoxValue="1" Text="Delete downloaded AI models" />
+        <Control Id="DeleteModelsInfo" Type="Text" X="36" Y="138" Width="314" Height="24" Transparent="yes" NoPrefix="yes" Text="The meeting transcript and summary models. They can be several GB, so keep them if you may reinstall." />
+        <Control Id="Recordings" Type="Text" X="20" Y="183" Width="330" Height="36" Sunken="yes" NoPrefix="yes" Text="Your meeting recordings are never deleted: they stay in Documents\Sora Recordings. Deleting your data unlocks them first, so you can still play them." />
+        <Control Id="Uninstall" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Uninstall">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
     </UI>
+    <InstallUISequence>
+      <Show Dialog="UninstallDlg" After="CostFinalize">Installed AND REMOVE~="ALL"</Show>
+    </InstallUISequence>
   </Product>
 </Wix>

@@ -286,7 +286,7 @@ pub fn start(app: &AppHandle) {
                 let claude = name.to_lowercase().contains("claude");
                 let finished = if claude { crate::agents::final_for(&title) } else { None };
                 // The agent asking for permission or an answer: Sora's own Allow/Deny or question notice shows it, not this toast too.
-                if claude && finished.is_none() && crate::desktop::preferences(&app).feature_agents && (detail.starts_with("Allow Claude") || !crate::agents::agent_pending().is_empty()) { continue; }
+                if claude && finished.is_none() && crate::desktop::preferences(&app).feature_agents && crate::agents::ready() && (detail.starts_with("Allow Claude") || !crate::agents::agent_pending().is_empty()) { continue; }
                 let detail = finished.unwrap_or(detail);
                 crate::history::add(site.as_deref().unwrap_or(&name), &title, &detail, if is_browser(&name) { "" } else { &aumid });
                 let image = toast_xml(id, &aumid).and_then(|x| avatar(&x, &aumid));

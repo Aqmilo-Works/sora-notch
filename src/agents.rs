@@ -292,7 +292,8 @@ fn clean_agent(name: &str) -> String { let n: String = name.to_lowercase().chars
 // ---------------------------------------------------------------- what the relay prints
 fn permission_output(decision: Value) -> String { json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } }).to_string() }
 /// Whether `answers` (question text -> option label, or a list of labels for a multi-select question) fits the
-/// AskUserQuestion `questions` it answers: only real questions and real labels, at least one answer.
+/// AskUserQuestion `questions` it answers: only real questions, at least one answer. Besides the labels, a question
+/// takes one answer in the user's own words ("Other", as in Claude Code's picker): plain text of a sensible length.
 pub fn answers_fit(questions: &Value, answers: &Value) -> bool {
     let (Some(qs), Some(ans)) = (questions.as_array(), answers.as_object()) else { return false };
     if ans.is_empty() || ans.len() > qs.len() { return false; }
@@ -300,9 +301,12 @@ pub fn answers_fit(questions: &Value, answers: &Value) -> bool {
         let Some(q) = qs.iter().find(|q| q.get("question").and_then(Value::as_str) == Some(text.as_str())) else { return false };
         let labels: Vec<&str> = q.get("options").and_then(Value::as_array).into_iter().flatten().filter_map(|o| o.get("label").and_then(Value::as_str)).collect();
         let multi = q.get("multiSelect").and_then(Value::as_bool).unwrap_or(false);
+        let typed = |l: &str| !l.trim().is_empty() && l.chars().count() <= DETAIL_MAX && !l.chars().any(|c| c.is_control() && c != '\n' && c != '\t');
+        let fits = |l: &str| labels.contains(&l) || typed(l);
         match value {
-            Value::String(l) => !multi && labels.contains(&l.as_str()),
-            Value::Array(list) => multi && !list.is_empty() && list.iter().all(|l| l.as_str().is_some_and(|l| labels.contains(&l))) && list.iter().enumerate().all(|(i, l)| !list[..i].contains(l)),
+            Value::String(l) => !multi && fits(l),
+            Value::Array(list) => multi && !list.is_empty() && list.iter().all(|l| l.as_str().is_some_and(fits)) && list.iter().enumerate().all(|(i, l)| !list[..i].contains(l))
+                && list.iter().filter(|l| l.as_str().is_some_and(|l| !labels.contains(&l))).count() <= 1,
             _ => false,
         }
     })
@@ -968,7 +972,34 @@ fn snapshot() -> Vec<Session> {
     v.sort_by(|a, b| b.at.cmp(&a.at));
     v
 }
-fn feature_on(app: &AppHandle) -> bool { crate::desktop::preferences(app).feature_agents }
+fn feature_on(app: &AppHandle) -> bool { crate::desktop::preferences(app).feature_agents && ready() }
+
+// ---------------------------------------------------------------- set up on this install
+// A new install (or a reinstall) shows only the welcome card until an agent is set up here: Connect, or the command
+// copied for another tool. Hooks an earlier install left behind may still work, but their events are not taken until
+// then. The answer lives in Sora's data folder, so an uninstall takes it along.
+static SETUP: OnceLock<PathBuf> = OnceLock::new();
+static READY: AtomicBool = AtomicBool::new(false);
+pub fn ready() -> bool { SETUP.get().is_none() || READY.load(Ordering::SeqCst) }
+/// Decided the first time only: a Sora that already had AI Agents on (an update) stays set up (tested).
+fn read_setup(file: &std::path::Path, agents_were_on: bool) -> bool {
+    if let Ok(text) = std::fs::read_to_string(file) { return text.trim() == "yes"; }
+    if let Some(dir) = file.parent() { let _ = std::fs::create_dir_all(dir); }
+    let _ = std::fs::write(file, if agents_were_on { "yes" } else { "no" });
+    agents_were_on
+}
+/// Once at start-up, before anything can switch the feature on.
+pub fn first_run(app: &AppHandle) {
+    use tauri::Manager;
+    let Ok(dir) = app.path().app_data_dir() else { return };
+    let file = dir.join("agents-setup");
+    READY.store(read_setup(&file, crate::desktop::preferences(app).feature_agents), Ordering::SeqCst);
+    let _ = SETUP.set(file);
+}
+fn set_up() {
+    READY.store(true, Ordering::SeqCst);
+    if let Some(file) = SETUP.get() { let _ = std::fs::write(file, "yes"); }
+}
 
 /// What each agent can do with Sora, as tested on this PC (docs/sora/01-feasibility-matrix.md). Honest labels:
 /// YES, PARTIAL, NO, or NOT TESTED (written from the agent's documentation or older code, not run here).
@@ -1009,7 +1040,11 @@ fn vs_code() -> Option<PathBuf> {
 }
 /// The path other tools put in their hook command.
 #[tauri::command]
-pub fn sora_exe() -> Result<String, String> { std::env::current_exe().map(|p| p.display().to_string()).map_err(|e| e.to_string()) }
+pub fn sora_exe() -> Result<String, String> {
+    // Copied to hook up another tool: that is setting agents up too.
+    set_up();
+    hook_program()
+}
 
 #[tauri::command]
 pub fn agents_state() -> Vec<Session> { snapshot() }
@@ -1032,17 +1067,36 @@ pub fn edit_antigravity(mut root: Value, command: &str, add: bool) -> Result<Val
     }
     Ok(root)
 }
-fn antigravity_path() -> Option<PathBuf> { home().map(|h| h.join(".gemini").join("config").join("hooks.json")) }
-fn hook_command(agent: &str) -> Result<String, String> {
+fn antigravity_path() -> Option<PathBuf> { home().map(|h| antigravity_in(&h)) }
+fn antigravity_in(h: &std::path::Path) -> PathBuf { h.join(".gemini").join("config").join("hooks.json") }
+/// A Store package's folder carries its version (...\WindowsApps\Name_1.2.0.0_x64__publisher\Sora.exe), so every update
+/// would strand the hooks. The package's execution alias (msix manifest) stays put: this is where it is (pure; tested).
+fn store_alias(exe: &std::path::Path, local: &std::path::Path) -> Option<PathBuf> {
+    let package = exe.parent()?;
+    if !package.parent()?.file_name()?.eq_ignore_ascii_case("WindowsApps") { return None; }
+    let parts: Vec<&str> = package.file_name()?.to_str()?.split('_').collect();
+    let [name, _version, _arch, _resource, publisher] = parts[..] else { return None };
+    Some(local.join("Microsoft").join("WindowsApps").join(format!("{name}_{publisher}")).join(exe.file_name()?))
+}
+/// The program that hooks and plugins call: this exe, or a Store package's alias when it is there (Windows lets the
+/// user switch an alias off).
+fn hook_program() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    if !stays(&exe.display().to_string()) { return Err("Move Sora to Applications and open it from there first: this copy runs from a place that goes away.".into()); }
-    Ok(format!("\"{}\" --hook --agent {agent}", exe.display()))
+    let alias = std::env::var_os("LOCALAPPDATA").and_then(|local| store_alias(&exe, std::path::Path::new(&local))).filter(|a| a.is_file());
+    Ok(alias.unwrap_or(exe).display().to_string())
+}
+fn hook_command(agent: &str) -> Result<String, String> {
+    let exe = hook_program()?;
+    if !stays(&exe) { return Err("Move Sora to Applications and open it from there first: this copy runs from a place that goes away.".into()); }
+    Ok(format!("\"{exe}\" --hook --agent {agent}"))
 }
 /// Whether Sora's path lasts, so an agent's hook can keep calling it (pure; tested): not a macOS disk image or the
 /// random folder macOS runs a downloaded app from until it is moved (App Translocation).
 fn stays(exe: &str) -> bool { !exe.contains("/AppTranslocation/") && !exe.starts_with("/Volumes/") }
 /// Sora's own hook entry, in any of the formats (a command, or Copilot CLI's bash / powershell lines).
-fn ours(v: &Value) -> bool { ["command", "bash", "powershell"].iter().any(|k| v.get(*k).and_then(Value::as_str).is_some_and(|c| c.contains("--hook --agent") && c.to_lowercase().contains("sora"))) }
+fn ours(v: &Value) -> bool { COMMAND_KEYS.iter().any(|k| v.get(*k).and_then(Value::as_str).is_some_and(our_line)) }
+const COMMAND_KEYS: [&str; 3] = ["command", "bash", "powershell"];
+fn our_line(c: &str) -> bool { c.contains("--hook --agent") && c.to_lowercase().contains("sora") }
 /// The events Sora listens to, per agent (with a matcher where the format needs one); the lists Coucou installs.
 fn events(agent: &str) -> &'static [(&'static str, bool)] {
     match agent {
@@ -1058,8 +1112,8 @@ fn events(agent: &str) -> &'static [(&'static str, bool)] {
         _ => &[("SessionStart", false), ("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true), ("PermissionRequest", true), ("Notification", false), ("Stop", false), ("StopFailure", false), ("SessionEnd", false)],
     }
 }
-fn settings_path(agent: &str) -> Option<PathBuf> {
-    let h = home()?;
+fn settings_path(agent: &str) -> Option<PathBuf> { settings_in(&home()?, agent) }
+fn settings_in(h: &std::path::Path, agent: &str) -> Option<PathBuf> {
     Some(match agent {
         "claude-code" => h.join(".claude").join("settings.json"),
         "gemini" => h.join(".gemini").join("settings.json"),
@@ -1077,13 +1131,15 @@ pub fn edit_hooks(mut root: Value, agent: &str, command: &str, add: bool) -> Val
     let hooks = root.as_object_mut().unwrap().entry("hooks").or_insert_with(|| json!({}));
     if !hooks.is_object() { *hooks = json!({}); }
     let hooks = hooks.as_object_mut().unwrap();
+    // Drop Sora's own entries first (also in events an older version listened to), so installing twice never doubles them.
+    for list in hooks.values_mut().filter_map(Value::as_array_mut) {
+        for group in list.iter_mut() { if let Some(h) = group.get_mut("hooks").and_then(Value::as_array_mut) { h.retain(|x| !ours(x)); } }
+        list.retain(|g| g.get("hooks").and_then(Value::as_array).map_or(true, |h| !h.is_empty()));
+    }
     for (event, matcher) in events(agent) {
         let list = hooks.entry(*event).or_insert_with(|| json!([]));
         if !list.is_array() { *list = json!([]); }
         let list = list.as_array_mut().unwrap();
-        // Drop Sora's own entries first, so installing twice never doubles them.
-        for group in list.iter_mut() { if let Some(h) = group.get_mut("hooks").and_then(Value::as_array_mut) { h.retain(|x| !ours(x)); } }
-        list.retain(|g| g.get("hooks").and_then(Value::as_array).map_or(true, |h| !h.is_empty()));
         if add {
             let cmd = match agent {
                 "muse" => format!("{command} {event}"),
@@ -1119,11 +1175,11 @@ pub fn edit_flat(mut root: Value, agent: &str, command: &str, add: bool) -> Valu
     let hooks = o.entry("hooks").or_insert_with(|| json!({}));
     if !hooks.is_object() { *hooks = json!({}); }
     let hooks = hooks.as_object_mut().unwrap();
+    for list in hooks.values_mut().filter_map(Value::as_array_mut) { list.retain(|x| !ours(x)); }
     for (event, _) in events(agent) {
         let list = hooks.entry(*event).or_insert_with(|| json!([]));
         if !list.is_array() { *list = json!([]); }
         let list = list.as_array_mut().unwrap();
-        list.retain(|x| !ours(x));
         if add {
             list.push(if agent == "copilot" {
                 let line = format!("{command} {event}");
@@ -1163,17 +1219,63 @@ pub fn without_sora_notify(toml: &str) -> Option<String> {
     found.then(|| out.join(nl) + nl)
 }
 
-#[derive(Serialize)]
-pub struct HookStatus { claude_code: bool, gemini: bool, codex: bool, antigravity: bool, copilot: bool, muse: bool, cursor: bool, opencode: bool, amp: bool, hermes: bool }
+const HOOK_AGENTS: [&str; 10] = ["claude-code", "gemini", "codex", "antigravity", "copilot", "muse", "cursor", "opencode", "amp", "hermes"];
+/// true: the agent's hooks reach this Sora. "stale": it has hooks of ours that cannot, so Settings offers Reconnect.
+#[derive(Serialize, Default)]
+pub struct HookStatus { claude_code: bool, gemini: bool, codex: bool, antigravity: bool, copilot: bool, muse: bool, cursor: bool, opencode: bool, amp: bool, hermes: bool, stale: Vec<&'static str> }
 #[tauri::command]
 pub fn agent_hooks() -> HookStatus {
-    // An entry of ours, either inside a group ({"hooks": [...]}) or on its own (Cursor, Copilot CLI).
-    let has = |agent: &str| settings_path(agent).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .is_some_and(|v| v.get("hooks").and_then(Value::as_object).is_some_and(|h| h.values().flat_map(|l| l.as_array().into_iter().flatten())
-            .any(|g| ours(g) || g.get("hooks").and_then(Value::as_array).is_some_and(|x| x.iter().any(ours)))));
-    let plugin = |agent: &str| home().is_some_and(|h| crate::agent_plugins::files(agent, &h, "").first().is_some_and(|(p, _)| std::fs::read_to_string(p).is_ok_and(|t| t.contains(crate::agent_plugins::MARK))));
-    let antigravity = antigravity_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|v| v.get("sora").is_some_and(|g| g.to_string().contains("--agent antigravity")));
-    HookStatus { antigravity, claude_code: has("claude-code"), gemini: has("gemini"), codex: has("codex"), copilot: has("copilot"), muse: has("muse"), cursor: has("cursor"), opencode: plugin("opencode"), amp: plugin("amp"), hermes: plugin("hermes") }
+    let status = hooks_status(&home().unwrap_or_default(), &std::env::current_exe().map(|e| e.display().to_string()).unwrap_or_default());
+    // Not set up on this install yet: nothing counts as connected (Settings offers Connect), broken hooks still show.
+    if ready() { status } else { HookStatus { stale: status.stale, ..Default::default() } }
+}
+/// Every agent with hooks or a plugin of ours, working or not (uninstalling removes them all).
+pub fn hooked_agents() -> Vec<&'static str> {
+    home().map_or_else(Vec::new, |h| HOOK_AGENTS.into_iter().filter(|a| !hook_targets(&h, a).is_empty()).collect())
+}
+/// What each agent's files under the user folder say, for the Sora running as "me".
+fn hooks_status(h: &std::path::Path, me: &str) -> HookStatus {
+    let mut stale = Vec::new();
+    let [claude_code, gemini, codex, antigravity, copilot, muse, cursor, opencode, amp, hermes] = HOOK_AGENTS.map(|agent| {
+        let targets = hook_targets(h, agent);
+        let live = !targets.is_empty() && targets.iter().all(|exe| reaches(exe, me));
+        if !live && !targets.is_empty() { stale.push(agent); }
+        live
+    });
+    HookStatus { claude_code, gemini, codex, antigravity, copilot, muse, cursor, opencode, amp, hermes, stale }
+}
+/// A hook reaches this Sora when its program is still there and has the name the relay accepts at the other end of the
+/// pipe (server_is_sora).
+fn reaches(exe: &str, me: &str) -> bool { same_program(Some(exe), Some(me)) && std::path::Path::new(exe).is_file() }
+/// The program each of Sora's hook lines (or its plugin) for one agent calls; empty when there is none of ours.
+fn hook_targets(h: &std::path::Path, agent: &str) -> Vec<String> {
+    if matches!(agent, "opencode" | "amp" | "hermes") {
+        return crate::agent_plugins::files(agent, h, "").first().and_then(|(p, _)| std::fs::read_to_string(p).ok())
+            .filter(|t| t.contains(crate::agent_plugins::MARK)).map(|t| crate::agent_plugins::hook_of(&t)).into_iter().collect();
+    }
+    let (path, key) = if agent == "antigravity" { (Some(antigravity_in(h)), "sora") } else { (settings_in(h, agent), "hooks") };
+    let Some(v) = path.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return vec![] };
+    let mut lines = Vec::new();
+    if let Some(v) = v.get(key) { our_commands(v, &mut lines); }
+    lines.into_iter().map(command_exe).collect()
+}
+/// Every hook line of ours anywhere under v, in a group ({"hooks": [...]}) or on its own (Cursor, Copilot CLI).
+fn our_commands<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+    match v {
+        Value::Object(o) => for (k, x) in o {
+            match x.as_str() { Some(c) if COMMAND_KEYS.contains(&k.as_str()) && our_line(c) => out.push(c), _ => our_commands(x, out) }
+        },
+        Value::Array(a) => for x in a { our_commands(x, out) },
+        _ => {}
+    }
+}
+/// The program a hook line calls: "quoted", PowerShell's & 'quoted' ('' is one quote) or bare.
+fn command_exe(line: &str) -> String {
+    let c = line.trim_start();
+    let c = c.strip_prefix('&').unwrap_or(c).trim_start();
+    if let Some(rest) = c.strip_prefix('"') { return rest.split('"').next().unwrap_or("").to_string(); }
+    let head = c.split(" --hook").next().unwrap_or("").trim_end();
+    match head.strip_prefix('\'') { Some(quoted) => quoted.strip_suffix('\'').unwrap_or(quoted).replace("''", "'"), None => head.to_string() }
 }
 /// One file a click writes: what is there now, what it becomes (None: the file goes, it was Sora's alone), its backup.
 struct Plan { path: PathBuf, before: String, after: Option<String>, backup: Option<PathBuf> }
@@ -1184,7 +1286,7 @@ fn read_json(path: &std::path::Path, text: &str) -> Result<Value, String> {
 /// What installing (or removing) Sora's hooks or plugin would write for one agent, without writing it.
 fn plan(agent: &str, on: bool) -> Result<Vec<Plan>, String> {
     if matches!(agent, "opencode" | "amp" | "hermes") {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
+        let exe = hook_program()?;
         return crate::agent_plugins::files(agent, &home().ok_or("No user folder")?, &exe).into_iter().map(|(path, text)| {
             let before = std::fs::read_to_string(&path).unwrap_or_default();
             if !before.is_empty() && !before.contains(crate::agent_plugins::MARK) { return Err(format!("{} was not written by Sora, so Sora leaves it alone.", path.display())); }
@@ -1261,6 +1363,7 @@ pub fn agent_hooks_set(agent: String, on: bool) -> Result<HookStatus, String> {
             }
         }
     }
+    if on { set_up(); }
     Ok(agent_hooks())
 }
 
@@ -1420,7 +1523,14 @@ cargo test
         assert!(answers_fit(&q, &json!({ "Which framework?": "React" })));
         assert!(answers_fit(&q, &json!({ "Which framework?": "Vue", "Which extras?": ["Tests", "Lint"] })));
         assert!(!answers_fit(&q, &json!({})), "at least one answer");
-        assert!(!answers_fit(&q, &json!({ "Which framework?": "Svelte" })), "a label that is not an option");
+        // "Other": the user's own words, as Claude Code's own picker allows.
+        assert!(answers_fit(&q, &json!({ "Which framework?": "Svelte, with SSR\nif it fits" })), "typed by the user");
+        assert!(answers_fit(&q, &json!({ "Which extras?": ["Tests", "Only on CI"] })), "labels plus one typed answer");
+        assert!(!answers_fit(&q, &json!({ "Which extras?": ["Only on CI", "Nightly"] })), "only one typed answer");
+        for bad in ["", "   ", "a\u{1b}[31m", &"x".repeat(DETAIL_MAX + 1)] {
+            assert!(!answers_fit(&q, &json!({ "Which framework?": bad })), "{bad:?}");
+        }
+        assert!(!answers_fit(&q, &json!({ "Which framework?": 3 })), "text only");
         assert!(!answers_fit(&q, &json!({ "Which framework?": ["React"] })), "a list only for multi-select");
         assert!(!answers_fit(&q, &json!({ "Which extras?": "Tests" })), "multi-select wants a list");
         assert!(!answers_fit(&q, &json!({ "Which extras?": ["Tests", "Tests"] })), "no repeats");
@@ -1437,8 +1547,10 @@ cargo test
         assert_eq!(d["hookSpecificOutput"]["decision"]["behavior"], "allow");
         assert_eq!(d["hookSpecificOutput"]["decision"]["updatedInput"]["answers"], json!({ "Which framework?": "React" }));
         assert_eq!(d["hookSpecificOutput"]["decision"]["updatedInput"]["questions"], questions(), "the original questions are echoed back");
-        assert!(decision_line(&json!({ "answers": { "Which framework?": "Svelte" } }), &input, false).is_err());
-        assert_eq!(reply_json(r#"{"answers":{"Which framework?":"Svelte"}}"#, &e), None, "the relay checks again");
+        let typed = decision_line(&json!({ "answers": { "Which framework?": "Svelte" } }), &input, false).unwrap();
+        assert!(reply_json(&typed, &e).unwrap().contains("Svelte"), "a typed answer goes through");
+        assert!(decision_line(&json!({ "answers": { "Which framework?": "" } }), &input, false).is_err());
+        assert_eq!(reply_json(r#"{"answers":{"Another question?":"Svelte"}}"#, &e), None, "the relay checks again");
     }
     #[test]
     fn antigravity_events_are_understood() {
@@ -1474,7 +1586,8 @@ cargo test
         assert_eq!(d["hookSpecificOutput"]["updatedInput"]["answers"], json!({ "Which framework?": "React", "Which extras?": "Tests, Lint" }));
         assert_eq!(d["hookSpecificOutput"]["updatedInput"]["questions"], input["questions"]);
         assert_eq!(reply_json("allow", &e), None, "no blind allow for a question");
-        assert_eq!(reply_json(r#"{"answers":{"Which framework?":"Svelte"}}"#, &e), None);
+        assert_eq!(reply_json(r#"{"answers":{"Which framework?":""}}"#, &e), None);
+        assert_eq!(reply_json(r#"{"answers":{"Another question?":"React"}}"#, &e), None);
     }
     #[test]
     fn decisions_from_the_notch_are_checked() {
@@ -1699,6 +1812,68 @@ cargo test
             assert!(!files.is_empty() && files.iter().all(|(_, t)| t.contains(crate::agent_plugins::MARK) && !t.contains("{HOOK}")), "{a}");
             assert!(files[0].1.contains("\"C:\\\\Sora\\\\sora.exe\"") && files[0].1.contains(&format!("'--agent', '{a}'")), "{a}");
         }
+    }
+    #[test]
+    fn hooks_left_by_a_removed_sora_are_not_connected_and_reconnecting_repairs_them() {
+        const AGENTS: [&str; 10] = ["claude-code", "gemini", "codex", "antigravity", "copilot", "muse", "cursor", "opencode", "amp", "hermes"];
+        let root = std::env::temp_dir().join(format!("sora-hooks-{}", uuid::Uuid::new_v4().simple()));
+        let home = root.join("home");
+        let install = |dir: &str| { let exe = root.join(dir).join("Sora.exe"); std::fs::create_dir_all(exe.parent().unwrap()).unwrap(); std::fs::write(&exe, "x").unwrap(); exe.display().to_string() };
+        // What Connect writes for every agent, with the same editing functions plan() uses.
+        let connect = |exe: &str| for agent in AGENTS {
+            let command = format!("\"{exe}\" --hook --agent {agent}");
+            let write = |p: PathBuf, t: String| { std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, t).unwrap(); };
+            if matches!(agent, "opencode" | "amp" | "hermes") { for (p, t) in crate::agent_plugins::files(agent, &home, exe) { write(p, t); } continue; }
+            let path = if agent == "antigravity" { antigravity_in(&home) } else { settings_in(&home, agent).unwrap() };
+            let old = std::fs::read_to_string(&path).ok().map_or(json!({}), |t| serde_json::from_str(&t).unwrap());
+            let new = match agent { "antigravity" => edit_antigravity(old, &command, true).unwrap(), "cursor" | "copilot" => edit_flat(old, agent, &command, true), _ => edit_hooks(old, agent, &command, true) };
+            write(path, new.to_string());
+        };
+        let connected = |me: &str| { let v = serde_json::to_value(hooks_status(&home, me)).unwrap(); AGENTS.iter().filter(|a| v[a.replace('-', "_")] == true).count() };
+        // A folder with a space and an apostrophe: PowerShell lines double the quote.
+        let first = install("Sam's Sora");
+        connect(&first);
+        assert_eq!(connected(&first), AGENTS.len(), "installed and connected");
+        // An event an older Sora listened to: reconnecting must not leave its old path behind.
+        let claude = settings_in(&home, "claude-code").unwrap();
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&claude).unwrap()).unwrap();
+        v["hooks"]["OldEvent"] = v["hooks"]["Stop"].clone();
+        std::fs::write(&claude, v.to_string()).unwrap();
+        std::fs::remove_dir_all(root.join("Sam's Sora")).unwrap();
+        let second = install("Other folder");
+        assert_eq!(connected(&second), 0, "hooks that call a removed Sora are not connected");
+        connect(&second);
+        assert_eq!(connected(&second), AGENTS.len(), "connected again from the new folder");
+        // Another copy of Sora that still exists reaches this one (server_is_sora goes by file name); another program does not.
+        let copy = install("copy");
+        assert_eq!(connected(&copy), AGENTS.len(), "another copy of Sora");
+        assert_eq!(connected(&root.join("copy").join("Renamed.exe").display().to_string()), 0, "the pipe would turn this one away");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[cfg(win)]
+    #[test]
+    fn a_store_package_is_hooked_through_its_alias_which_updates_do_not_move() {
+        let local = std::path::Path::new(r"C:\Users\me\AppData\Local");
+        let alias = |exe: &str| store_alias(std::path::Path::new(exe), local);
+        let want = Some(local.join(r"Microsoft\WindowsApps\AqmiloWorks.SoraNotch_m5p7pdbgdt5w6\Sora.exe"));
+        for version in ["2.1.0.0", "2.2.0.0"] {
+            assert_eq!(alias(&format!(r"C:\Program Files\WindowsApps\AqmiloWorks.SoraNotch_{version}_x64__m5p7pdbgdt5w6\Sora.exe")), want, "{version}");
+        }
+        // Every other copy keeps its own path: portable, MSI, a folder that only looks like a package.
+        for exe in [r"C:\Apps\Sora\Sora.exe", r"C:\Users\me\AppData\Local\Programs\Sora\Sora.exe", r"C:\Apps\a_1_x64__b\Sora.exe", r"C:\Program Files\WindowsApps\NotAPackage\Sora.exe", "Sora.exe"] {
+            assert_eq!(alias(exe), None, "{exe}");
+        }
+    }
+    #[test]
+    fn a_new_install_waits_to_be_set_up_and_an_update_does_not() {
+        let root = std::env::temp_dir().join(format!("sora-setup-{}", uuid::Uuid::new_v4().simple()));
+        let fresh = root.join("data").join("agents-setup");
+        assert!(!read_setup(&fresh, false), "a new install");
+        assert!(!read_setup(&fresh, true), "the switch turned on afterwards does not count: decided once");
+        std::fs::write(&fresh, "yes").unwrap();
+        assert!(read_setup(&fresh, false), "set up here");
+        assert!(read_setup(&root.join("update"), true), "an update with AI Agents on stays set up");
+        std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn codex_gemini_antigravity_and_hermes_match_coucou() {

@@ -1,8 +1,4 @@
-//! Meeting summaries by a cloud AI the user picks (off by default): Claude (Anthropic Messages API), OpenAI, or Other:
-//! any OpenAI-compatible server at an address the user types (Groq, OpenRouter, or Ollama / LM Studio on this PC). Nothing is sent until the
-//! user turns it on in Settings > Meeting and clicks "Summarize with …" on a recording; that transcript then goes to
-//! that one service. The API key is kept only encrypted (cloud-ai.keys, sealed for this Windows account with Sora's
-//! entropy): never in plain text, a log or the page, and a key typed for Other's address never goes to another host. The reply goes through the same checks as a local summary (cited lines must back each point).
+//! Cloud meeting processing with per-provider credentials protected by the OS key store.
 #![cfg_attr(not(win), allow(dead_code))]
 use std::{path::PathBuf, time::Duration};
 use serde::{Deserialize, Serialize};
@@ -18,6 +14,8 @@ mod os;
 mod os;
 #[allow(unused_imports)]
 pub(crate) use os::*;
+#[path = "meeting_cloud.rs"]
+pub(crate) mod recording;
 
 /// The Claude model used unless the user types another (Anthropic's current default model).
 pub const CLAUDE_MODEL: &str = "claude-opus-5-5";
@@ -31,19 +29,20 @@ const FALLBACK_MODELS: [&str; 5] = ["claude-fable-5-2", "claude-fable-5-1", "cla
 #[serde(default)]
 pub struct CloudConfig { pub on: bool, pub provider: String, pub model: String, pub url: String }
 impl Default for CloudConfig { fn default() -> Self { Self { on: false, provider: "claude".into(), model: CLAUDE_MODEL.into(), url: String::new() } } }
-const PROVIDERS: [&str; 3] = ["claude", "openai", "other"];
+const PROVIDERS: [&str; 4] = ["claude", "openai", "gemini", "other"];
 /// Where requests go: OpenAI's own address, or the one typed for Other (Claude has its own requests).
-fn base_url(c: &CloudConfig) -> &str { if c.provider == "openai" { OPENAI_URL } else { c.url.as_str() } }
+fn base_url(c: &CloudConfig) -> &str { match c.provider.as_str() { "openai" => OPENAI_URL, "claude" => "https://api.anthropic.com/v1", "gemini" => "https://generativelanguage.googleapis.com/v1beta/openai", _ => &c.url } }
 /// Whether a summary can be asked for: Claude and OpenAI need a key, Other a valid address (a server on this PC needs
 /// no key) (pure; tested).
 pub fn is_ready(c: &CloudConfig, has_key: bool) -> bool {
-    c.on && model_ok(&c.model) && match c.provider.as_str() { "claude" | "openai" => has_key, _ => endpoint_ok(&c.url) }
+    c.on && model_ok(&c.model) && match c.provider.as_str() { "claude" | "openai" | "gemini" => has_key, _ => endpoint_ok(&c.url) }
 }
 /// The service's name on buttons: "Claude", "OpenAI", or the host of Other's address (pure; tested).
 pub fn service_label(c: &CloudConfig) -> String {
     match c.provider.as_str() {
         "claude" => "Claude".into(),
         "openai" => "OpenAI".into(),
+        "gemini" => "Gemini".into(),
         _ => reqwest::Url::parse(&c.url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| "the cloud".into()),
     }
 }
@@ -77,6 +76,8 @@ fn keys_read(dir: &std::path::Path) -> Keys {
 }
 /// Saves (or, with an empty key, removes) one service's key; written to a temp file first so a crash keeps the old file.
 fn keys_put(dir: &std::path::Path, provider: &str, key: &str) -> Result<(), String> {
+    static WRITER:std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writer=WRITER.lock().map_err(|e|e.to_string())?;
     let mut all = keys_read(dir);
     if key.is_empty() { all.remove(provider); } else { all.insert(provider.into(), key.into()); }
     let k = crate::sealed::key(&dir.join(KEYS_KEY))?;
@@ -86,6 +87,7 @@ fn keys_put(dir: &std::path::Path, provider: &str, key: &str) -> Result<(), Stri
 }
 fn keys_dir(app: &AppHandle) -> Option<PathBuf> {
     let dir = app.path().app_data_dir().ok()?;
+    #[cfg(not(test))]
     keys_from_vault(&dir);
     Some(dir)
 }
@@ -107,12 +109,18 @@ pub fn same_host(old: &str, new: &str) -> bool {
 
 /// What Settings and the panel show. The key itself never leaves Rust.
 #[derive(Serialize, Clone, Debug)]
-pub struct CloudState { on: bool, provider: String, model: String, url: String, has_key: bool, ready: bool, label: String }
+pub struct CloudState { speech_api:Option<CloudConfig>, audio_ready: bool, audio_target:String, audio_label:String, audio_local:bool, on: bool, provider: String, model: String, url: String, has_key: bool, ready: bool, label: String }
 pub fn state(app: &AppHandle) -> CloudState {
     let c = config(app);
     let has_key = key_get(app, &c.provider).is_some();
     let (ready, label) = (is_ready(&c, has_key), service_label(&c));
-    CloudState { on: c.on, provider: c.provider, model: c.model, url: c.url, has_key, ready, label }
+    let route = recording::routing::route(app,&c,&crate::desktop::preferences(app));
+    CloudState { speech_api:recording::routing::speech_settings(app), audio_ready: route.is_some(), audio_target:route.as_ref().map(|r|r.target.clone()).unwrap_or_default(), audio_label:route.as_ref().map(|r|r.label.clone()).unwrap_or_default(), audio_local:route.as_ref().is_some_and(|r|r.local), on: c.on, provider: c.provider, model: c.model, url: c.url, has_key, ready, label }
+}
+#[tauri::command]
+pub async fn cloud_speech_setup(app:AppHandle,url:String,model:String,key:String,chat:bool)->Result<CloudState,String>{
+    recording::routing::setup(&app,url,model,key,chat).await?;
+    Ok(state(&app))
 }
 #[tauri::command]
 pub fn cloud_ai_get(app: AppHandle) -> CloudState { state(&app) }
@@ -129,7 +137,7 @@ pub fn cloud_ai_set(app: AppHandle, config: CloudConfig) -> Result<CloudState, S
     let old = self::config(&app);
     if !same_host(&old.url, &c.url) { key_set(&app, "other", "")?; }
     let path = config_path(&app).ok_or("No settings folder.")?;
-    std::fs::write(path, serde_json::to_vec_pretty(&c).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    ai::atomic_save(&path,&serde_json::to_vec_pretty(&c).map_err(|e| e.to_string())?)?;
     Ok(state(&app))
 }
 /// Saves the key for one service, sealed; an empty key removes it.
@@ -199,7 +207,7 @@ async fn claude(http: &reqwest::Client, model: &str, key: &str, lines: &str, lan
 }
 async fn openai(http: &reqwest::Client, c: &CloudConfig, label: &str, key: &str, lines: &str, language: &str) -> Result<Value, String> {
     let url = format!("{}/chat/completions", base_url(c).trim_end_matches('/'));
-    let system = format!("{}\nReply with only one JSON object that follows this JSON schema:\n{}", ai::SUMMARY_RULES, ai::summary_schema());
+    let system = ai::SUMMARY_RULES;
     let mut body = json!({ "model": c.model, "messages": [{ "role": "system", "content": system }, { "role": "user", "content": ai::ask_text(lines, language) }],
         "response_format": { "type": "json_schema", "json_schema": { "name": "meeting_summary", "schema": strict_schema(&ai::summary_schema()) } } });
     for attempt in 0..2 {
@@ -207,7 +215,9 @@ async fn openai(http: &reqwest::Client, c: &CloudConfig, label: &str, key: &str,
         if !key.is_empty() { req = req.bearer_auth(key); }
         let (status, v) = read(req.send().await.map_err(|_| format!("Could not reach {label}. Check the address and your connection."))?).await;
         // Some servers do not take json_schema: ask once more with the schema only in the prompt.
-        if status == 400 && attempt == 0 { if let Some(o) = body.as_object_mut() { o.remove("response_format"); } continue; }
+        if status == 400 && attempt == 0 && v.pointer("/error/message").and_then(Value::as_str).is_some_and(|m| m.contains("response_format") || m.contains("json_schema")) {
+            body["messages"][0]["content"] = json!(format!("{system}\nReturn JSON matching {}", ai::summary_schema()));
+            if let Some(o) = body.as_object_mut() { o.remove("response_format"); } continue; }
         if !(200..300).contains(&status) { return Err(api_error(label, status, &v)); }
         let text = v.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or("");
         return ai::first_json(text).ok_or_else(|| format!("{label} gave no usable summary."));
@@ -225,6 +235,18 @@ pub fn model_ids(v: &Value) -> Vec<String> {
     }
     out
 }
+fn gemini_models(v: &Value) -> Vec<String> {
+    v["models"].as_array().into_iter().flatten()
+        .filter(|m| m["supportedGenerationMethods"].as_array().is_some_and(|methods| methods.iter().any(|x| x == "generateContent")))
+        .filter_map(|m| m["name"].as_str()?.strip_prefix("models/"))
+        .filter(|id| model_ok(id)).take(200).map(str::to_owned).collect()
+}
+
+#[test]
+fn gemini_menu_only_offers_generation_models() {
+    let response = json!({"models":[{"name":"models/test-flash","supportedGenerationMethods":["generateContent"]},{"name":"models/embed","supportedGenerationMethods":["embedContent"]}]});
+    assert_eq!(gemini_models(&response),["test-flash"]);
+}
 /// The models the service set in Settings offers, for the Model menu. Only the key (or nothing, for a server on this
 /// PC) is sent: no transcript.
 #[tauri::command]
@@ -235,48 +257,99 @@ pub async fn cloud_ai_models(app: AppHandle) -> Result<Vec<String>, String> {
     let (req, label) = if c.provider == "claude" {
         if key.is_empty() { return Err("Add your Claude API key first.".into()); }
         (http.get("https://api.anthropic.com/v1/models?limit=100").header("x-api-key", &key).header("anthropic-version", "2026-10-21"), "Claude".to_string())
+    } else if c.provider == "gemini" {
+        if key.is_empty() { return Err("Add your Gemini API key first.".into()); }
+        (http.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200").header("x-goog-api-key",&key), "Gemini".into())
     } else {
-        if c.provider == "openai" && key.is_empty() { return Err("Add your OpenAI API key first.".into()); }
+        if c.provider != "other" && key.is_empty() { return Err(format!("Add your {} API key first.", service_label(&c))); }
         if !endpoint_ok(base_url(&c)) { return Err("Add the address first.".into()); }
         let label = service_label(&c);
         let req = http.get(format!("{}/models", base_url(&c).trim_end_matches('/')));
         (if key.is_empty() { req } else { req.bearer_auth(&key) }, label)
     };
     let (status, v) = read(req.timeout(Duration::from_secs(20)).send().await.map_err(|_| format!("Could not reach {label}."))?).await;
+    recording::routing::remember(&app,&c,&key,status,&v)?;
     if !(200..300).contains(&status) { return Err(api_error(&label, status, &v)); }
+    if c.provider == "gemini" { return Ok(gemini_models(&v)); }
     Ok(model_ids(&v))
 }
 
+#[tauri::command]
+pub async fn cloud_ai_resume(app: AppHandle, id: String) -> Result<(),String> {
+    crate::meeting::manual_ai_allowed(&id)?;
+    let prefs = crate::desktop::preferences(&app);
+    if !prefs.feature_meeting || !prefs.meeting_cloud_audio { return Err("Enable cloud transcription in Meeting Settings.".into()); }
+    let _plain = crate::meeting::checkout(&app,&id)?;
+    let (wav,notes) = crate::meeting::files_of(&app,&id).ok_or("Recording unavailable.")?;
+    let meta: crate::meeting::Meta = serde_json::from_slice(&std::fs::read(notes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    if meta.ai_source != "cloud" || wav.extension().and_then(|s| s.to_str()) != Some("wav") { return Err("Original cloud recording unavailable.".into()); }
+    let mut session = recording::Session::start(&app,&id,&prefs.meeting_language).ok_or("Verify your speech and summary services in Meeting Settings.")?;
+    if session.route.local || (!meta.ai_target.is_empty() && meta.ai_target!=session.route.target) || (meta.ai_target.is_empty() && session.route.audio.provider!="openai") {
+        return Err("Restore the original speech and summary services to resume this recording.".into());
+    }
+    ai::begin("transcript",&id)?;
+    let worker = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        if crate::meeting::artifact(&wav,&id,"transcript.json").is_file() { return Err("Transcript already saved.".into()); }
+        session.resume(&worker,&wav,meta.mic)?;
+        crate::meeting::archive_originals(&worker,&id);
+        Ok(())
+    }).await.map_err(|e| e.to_string()).and_then(|r| r);
+    ai::end(&app);
+    result
+}
 /// Summarizes a recording's transcript with the cloud AI set in Settings; the result is saved like a local summary.
 #[tauri::command]
 pub async fn cloud_ai_summarize(app: AppHandle, id: String) -> Result<Value, String> {
-    ai::feature_on(&app)?;
+    crate::meeting::manual_ai_allowed(&id)?;
+    if !crate::desktop::preferences(&app).feature_meeting { return Err("Turn on Meeting recorder first.".into()); }
     let st = state(&app);
     if !st.ready { return Err("Set up the cloud AI in Settings > Meeting first.".into()); }
     let c = config(&app);
     let key = key_get(&app, &c.provider).unwrap_or_default();
+    let _plain = crate::meeting::checkout(&app, &id)?;
     let (wav, _) = crate::meeting::files_of(&app, &id).ok_or("That recording is gone.")?;
-    let t: Transcript = serde_json::from_slice(&std::fs::read(wav.with_file_name(format!("{id}.transcript.json"))).map_err(|_| "Transcribe it first: the summary is made from the transcript.".to_string())?).map_err(|e| e.to_string())?;
+    let t: Transcript = serde_json::from_slice(&std::fs::read(crate::meeting::artifact(&wav, &id, "transcript.json")).map_err(|_| "Transcribe it first: the summary is made from the transcript.".to_string())?).map_err(|e| e.to_string())?;
     if t.segments.is_empty() { return Err("The transcript is empty.".into()); }
     ai::begin("summary", &id)?;
-    let r = async {
+    let r = summarize_transcript(&app, &wav, &t, &c, &key, None).await;
+    ai::end(&app);
+    r
+}
+async fn summarize_transcript(app: &AppHandle, wav: &std::path::Path, t: &Transcript, c: &CloudConfig, key: &str, route: Option<&recording::routing::Route>) -> Result<Value,String> {
+        let id = &t.id;
+        let label = service_label(c);
         let http = client()?;
         // Claude and OpenAI read a long meeting at once; a server on this PC often has a small context.
         let parts = ai::chunks(&t.segments, match c.provider.as_str() { "claude" => 400_000, "openai" => 200_000, _ => 24_000 });
         let mut pieces = ai::Pieces::new(&t.names);
+        let progress = crate::meeting::artifact(wav,id,"cloud-summary-progress.json");
+        let identity = serde_json::to_vec(&(t,c,&parts.len())).map_err(|e| e.to_string())?;
+        let signature = format!("{:?}",ring::digest::digest(&ring::digest::SHA256,&identity));
+        let mut completed = std::fs::read(&progress).ok().and_then(|b| serde_json::from_slice::<(String,Vec<Value>)>(&b).ok())
+            .filter(|(key,done)| key == &signature && done.len() <= parts.len()).map(|(_,done)| done).unwrap_or_default();
         for (i, segs) in parts.iter().enumerate() {
             if ai::job_cancelled() { return Err("Cancelled.".to_string()); }
-            ai::job_set(&app, (5 + i * 90 / parts.len()) as u8, &format!("Sending to {}", st.label));
+            if let Some(result) = completed.get(i) { pieces.add(result,segs); continue; }
+            let prefs = crate::desktop::preferences(app);
+            let current = config(app);
+            if !prefs.feature_meeting || !current.on || current.provider != c.provider || base_url(&current) != base_url(c)
+                || route.is_some_and(|r| !recording::routing::consent(&prefs,r,c)) || key_get(app,&c.provider).unwrap_or_default() != key {
+                return Err("Cloud processing stopped because the service or API key changed.".into());
+            }
+            ai::job_set(&app, (5 + i * 90 / parts.len()) as u8, &format!("Sending to {}", label));
             let lines = ai::transcript_lines(segs, &t.names);
-            let raw = if c.provider == "claude" { claude(&http, &c.model, &key, &lines, &t.language).await? } else { openai(&http, &c, &st.label, &key, &lines, &t.language).await? };
+            let raw = if c.provider == "claude" { claude(&http, &c.model, &key, &lines, &t.language).await? } else { openai(&http, c, &label, key, &lines, &t.language).await? };
             pieces.add(&raw, segs);
+            if parts.len() > 1 {
+                completed.push(raw);
+                ai::atomic_save(&progress,&serde_json::to_vec(&(&signature,&completed)).map_err(|e| e.to_string())?)?;
+            }
         }
-        let out = json!({ "id": id, "model": format!("{}:{}", c.provider, c.model), "cloud": st.label, "created": ai::now_ms(), "summary": pieces.finish(&t.segments), "aiGenerated": true });
-        std::fs::write(wav.with_file_name(format!("{id}.summary.json")), serde_json::to_vec_pretty(&out).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let out = json!({ "id": id, "model": format!("{}:{}", c.provider, c.model), "cloud": label, "created": ai::now_ms(), "summary": pieces.finish(&t.segments), "aiGenerated": true });
+        ai::save_summary(&wav, &t, &out)?;
+        let _ = std::fs::remove_file(progress);
         Ok(out)
-    }.await;
-    ai::end(&app);
-    r
 }
 
 #[cfg(test)]

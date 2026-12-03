@@ -96,7 +96,7 @@ export function createTrayMenu({invoke, refreshShelf, remove, hold, report, send
       action('Open','open',act(()=>invoke('shelf_open',{path:file.path,reveal:false})),!file.available);
       action('Open folder','folder',act(()=>invoke('shelf_open',{path:file.path,reveal:true})),!file.available);
       if(groups.length){const b=action('Convert to','convert',()=>formats(0,true));b.className='to-formats';b.setAttribute('aria-haspopup','menu');b.setAttribute('aria-expanded','false');b.onpointerenter=e=>{if(e.pointerType==='touch'||!options.hidden)return;clearTimeout(hoverTimer);hoverTimer=setTimeout(()=>{if(request===version&&b.isConnected)formats(0,false)},135)};b.onpointerleave=()=>clearTimeout(hoverTimer);const g=glyph('right');g.classList.add('tail');b.append(g)}
-      action('Send to…','phone',act(()=>sendTo(file.path)),!file.available||file.directory);
+      action('Send to…','phone',act(()=>sendTo(file.path)),!file.available);
       action('Remove from Tray','trash',act(()=>remove(file.path))).classList.add('delete');
       position(x,y);if(reopen&&groups.length)formats(0,false);if(focus)(tools.querySelector('.to-formats')||tools.querySelector('button:enabled'))?.focus()
     }

@@ -50,6 +50,20 @@ static WAIT: Mutex<Option<HashMap<String, mpsc::Sender<Result<Value, String>>>>>
 /// Chats as TDLib announced them: id -> (title, is a group, is a channel).
 static CHAT_INFO: Mutex<Option<HashMap<i64, (String, bool, bool)>>> = Mutex::new(None);
 static USERS: Mutex<Option<HashMap<i64, String>>> = Mutex::new(None);
+/// What keeps a chat silent: its own notification settings and whether it is archived.
+#[derive(Default, Clone, Copy)]
+struct Quiet { use_default: bool, mute_for: i64, archived: bool }
+static QUIET: Mutex<Option<HashMap<i64, Quiet>>> = Mutex::new(None);
+/// mute_for of the account's defaults: [private chats, groups].
+static SCOPES: Mutex<[i64; 2]> = Mutex::new([0, 0]);
+fn quiet_of(id: i64, change: impl FnOnce(&mut Quiet)) { if let Ok(mut m) = QUIET.lock() { change(m.get_or_insert_with(HashMap::new).entry(id).or_default()); } }
+fn set_mute(q: &mut Quiet, settings: &Value) { q.use_default = settings["use_default_mute_for"].as_bool() == Some(true); q.mute_for = settings["mute_for"].as_i64().unwrap_or(0); }
+fn set_scope(scope: &str, settings: &Value) {
+    let at = match scope { "notificationSettingsScopePrivateChats" => 0, "notificationSettingsScopeGroupChats" => 1, _ => return };
+    if let Ok(mut s) = SCOPES.lock() { s[at] = settings["mute_for"].as_i64().unwrap_or(0); }
+}
+/// No notice for an archived chat, or one muted by itself or by the account's default for its kind.
+fn is_quiet(q: Quiet, scope_mute_for: i64) -> bool { q.archived || (if q.use_default { scope_mute_for } else { q.mute_for }) > 0 }
 /// Chats that wrote to this account (id -> title): only these can be answered.
 static KNOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 static SEEN: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
@@ -209,7 +223,19 @@ fn handle(app: &AppHandle, v: &Value) {
             let kind = c["type"]["@type"].as_str().unwrap_or("");
             let info = (c["title"].as_str().unwrap_or("").chars().take(80).collect(), kind == "chatTypeBasicGroup" || kind == "chatTypeSupergroup", c["type"]["is_channel"].as_bool() == Some(true));
             if let (Some(id), Ok(mut m)) = (c["id"].as_i64(), CHAT_INFO.lock()) { m.get_or_insert_with(HashMap::new).insert(id, info); }
+            if let Some(id) = c["id"].as_i64() {
+                quiet_of(id, |q| {
+                    set_mute(q, &c["notification_settings"]);
+                    q.archived = c["chat_lists"].as_array().is_some_and(|l| l.iter().any(|l| l["@type"] == "chatListArchive"));
+                });
+            }
         }
+        "updateChatNotificationSettings" => if let Some(id) = v["chat_id"].as_i64() { quiet_of(id, |q| set_mute(q, &v["notification_settings"])); },
+        "updateScopeNotificationSettings" => set_scope(v["scope"]["@type"].as_str().unwrap_or(""), &v["notification_settings"]),
+        "updateChatAddedToList" | "updateChatRemovedFromList" => if let (Some(id), "chatListArchive") = (v["chat_id"].as_i64(), v["chat_list"]["@type"].as_str().unwrap_or("")) {
+            let added = v["@type"] == "updateChatAddedToList";
+            quiet_of(id, |q| q.archived = added);
+        },
         "updateChatTitle" => if let (Some(id), Ok(mut m)) = (v["chat_id"].as_i64(), CHAT_INFO.lock()) {
             if let Some(e) = m.get_or_insert_with(HashMap::new).get_mut(&id) { e.0 = v["title"].as_str().unwrap_or("").chars().take(80).collect(); }
         },
@@ -255,6 +281,9 @@ fn auth(app: &AppHandle, a: &Value) {
             RESTARTS.store(0, Ordering::SeqCst);
             set_status(app, |s| { s.state = "ready".into(); s.hint.clear(); s.error.clear(); });
             let app = app.clone();
+            thread::spawn(move || for scope in ["notificationSettingsScopePrivateChats", "notificationSettingsScopeGroupChats"] {
+                if let Ok(settings) = ask(json!({ "@type": "getScopeNotificationSettings", "scope": { "@type": scope } }), Duration::from_secs(15)) { set_scope(scope, &settings); }
+            });
             thread::spawn(move || if let Ok(me) = ask(json!({ "@type": "getMe" }), Duration::from_secs(15)) {
                 let name = format!("{} {}", me["first_name"].as_str().unwrap_or(""), me["last_name"].as_str().unwrap_or("")).trim().to_string();
                 let phone = me["phone_number"].as_str().map(|p| format!("+{p}")).unwrap_or_default();
@@ -293,7 +322,9 @@ fn message(app: &AppHandle, m: &Value) {
     crate::history::add_reply("Telegram", &name, &detail, "", &target);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let from = if group { sender.as_str() } else { "" };
-    if m["date"].as_u64().map_or(true, |d| now.saturating_sub(d) < 120) { crate::notices::chat(app, "Telegram", &name, from, &body, content_kind(&m["content"]), &target, None); }
+    let silent = is_quiet(QUIET.lock().ok().and_then(|q| q.as_ref().and_then(|q| q.get(&chat_id).copied())).unwrap_or_default(), SCOPES.lock().map_or(0, |s| s[usize::from(group)]));
+    // Muted or archived in Telegram: history only.
+    if !silent && m["date"].as_u64().map_or(true, |d| now.saturating_sub(d) < 120) { crate::notices::chat(app, "Telegram", &name, from, &body, content_kind(&m["content"]), &target, None); }
 }
 /// What a message is, for a card that hides its text (notices::chat).
 fn content_kind(c: &Value) -> &'static str {
@@ -408,6 +439,16 @@ pub fn typing(chat: &str, on: bool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn muted_and_archived_chats_are_quiet() {
+        use super::{is_quiet, set_mute, Quiet};
+        let of = |use_default: bool, mute_for: i64| { let mut q = Quiet::default(); set_mute(&mut q, &serde_json::json!({ "use_default_mute_for": use_default, "mute_for": mute_for })); q };
+        assert!(is_quiet(of(false, 3600), 0), "muted by itself");
+        assert!(is_quiet(of(true, 0), 99), "muted by the account's default");
+        assert!(!is_quiet(of(false, 0), 99), "unmuted on purpose, whatever the default");
+        assert!(!is_quiet(of(true, 0), 0));
+        assert!(is_quiet(Quiet { archived: true, ..of(false, 0) }, 0), "archived");
+    }
     use serde_json::json;
     #[test]
     fn the_newest_key_pack_wins_and_junk_is_skipped() {

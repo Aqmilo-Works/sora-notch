@@ -1,0 +1,192 @@
+/* Send > Sora Contact (peer.js): the same card as the other Send sheets, under the panel's tab row. Flat black, one blue.
+   Every screen's content sits in the middle of the card, with the same room under the header line and above the card's edge. */
+#contact-view{position:absolute;left:50%;top:53px;transform:translateX(-50%);z-index:8;width:674px;height:calc(var(--sh-h,318px) - 74px);transition:height .35s cubic-bezier(.22,1,.36,1);border-radius:18px;background:#0a0a0b;box-shadow:inset 0 0 0 1px #ffffff1a;overflow:hidden;color:#f4f4f5;font:13px/1.4 Poppins,'Noto JP','Noto KR','Noto SC',"Segoe UI",sans-serif;text-align:center}
+#contact-view[hidden],#contact-view [hidden]{display:none!important}
+#notch.contact-open[data-view^=send] #send,#notch.contact-open[data-view^=send] #send *,#notch.contact-open:not([data-view]) #send,#notch.contact-open:not([data-view]) #send *{visibility:hidden!important}
+#notch[data-view]:not([data-view^=send]) #contact-view{display:none}
+/* With Contact picked there is no (i); while its card is open and on, Turn off sits there instead. */
+#notch.method-contact .info-wrap{display:none}
+/* .icon-button sets its own display, which would undo [hidden]. */
+#peer-off[hidden]{display:none}
+#peer-off:disabled{opacity:.4;cursor:default}
+#notch[data-view]:not([data-view^=send]) #peer-off{display:none}
+#contact-view *{box-sizing:border-box}
+#contact-view button,#contact-view input{font-family:inherit}
+
+#contact-view .pc-head{position:absolute;left:14px;right:14px;top:6px;height:38px;padding-bottom:6px;border-bottom:1px solid #ffffff12;display:flex;align-items:center;justify-content:space-between;z-index:5}
+#contact-view .pc-title{font-size:15px;font-weight:600}
+#contact-view .pc-pill{flex:none;height:30px;padding:0 16px;border:0;border-radius:15px;background:#17181a;color:#d4d4d8;font-size:12px;white-space:nowrap;cursor:pointer;transition:background .15s}
+#contact-view .pc-pill:hover:enabled{background:#222427}
+#contact-view .pc-pill.main{background:#4f9dff;color:#fff}
+#contact-view .pc-pill.main:hover:enabled{background:#3f8ef0}
+#contact-view .pc-pill:disabled{opacity:.4;cursor:default}
+#contact-view button:focus-visible{outline:2px solid #8fc1ff;outline-offset:1px}
+#contact-view .pc-head .pc-pill{height:28px;border-radius:14px}
+#contact-view .pc-head .pc-way-button{padding:0 13px;background:#ffffff14;color:#fff;font-weight:500}
+#contact-view .pc-head .pc-done{padding:0 18px;background:#8fc1ff;color:#141414;font-size:12.5px;font-weight:600}
+#contact-view .pc-way{position:absolute;left:50%;top:1.5px;transform:translateX(-50%)}
+#contact-view .pc-end{display:flex;gap:8px}
+#contact-view .pc-title{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#contact-view .pc-way-button{display:flex;align-items:center;gap:8px}
+#contact-view .pc-way-button i{width:5px;height:5px;border-right:1.5px solid #ffffff99;border-bottom:1.5px solid #ffffff99;transform:translateY(-2px) rotate(45deg)}
+#contact-view .pc-menu{position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);min-width:160px;padding:6px;border-radius:16px;background:#1b1b1f;box-shadow:0 12px 30px #000c}
+#contact-view .pc-menu button{display:block;width:100%;height:32px;padding:0 12px;border:0;border-radius:11px;background:none;color:#ffffffc7;font-size:12px;text-align:left;cursor:pointer}
+#contact-view .pc-menu button:hover{background:#ffffff12;color:#fff}
+#contact-view .pc-menu button[aria-selected=true]{color:#8fc1ff}
+
+#contact-view .pc-body{position:absolute;left:14px;right:14px;top:72px;bottom:28px}
+/* Both tabs of Add share one frame, so the tab switch never moves; Enter a code is the shorter of the two. */
+#contact-view[data-screen=share] .pc-body,#contact-view[data-screen=enter] .pc-body{top:68px;bottom:24px}
+#contact-view[data-screen=list] .pc-body{top:64px;bottom:28px}
+#contact-view .pc-note{display:block;color:#8b8b93;font-size:11.5px}
+
+/* contacts */
+#contact-view .pc-grid{height:216px;padding-top:4px;overflow:hidden auto;display:grid;grid-template-columns:repeat(6,1fr);grid-auto-rows:108px;align-content:start;scrollbar-width:thin;scrollbar-color:#ffffff26 transparent}
+#contact-view .pc-grid.few{height:112px;padding:0;overflow:visible;display:flex;justify-content:center;align-items:center;gap:22px}
+#contact-view .pc-grid.many{gap:2px}
+#contact-view .pc-tile{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;animation:pc-pop .45s cubic-bezier(.34,1.5,.5,1) both}
+#contact-view .few .pc-tile{width:112px;height:112px}
+#contact-view .many .pc-tile{width:94px}
+@keyframes pc-pop{from{opacity:0;translate:0 10px;scale:.7}}
+#contact-view .pc-who{display:flex;flex-direction:column;align-items:center;gap:3px;width:100%;padding:4px;border:0;background:none;color:inherit;cursor:pointer;outline:0}
+#contact-view .pc-av{position:relative;display:flex;align-items:center;justify-content:center;width:52px;height:52px;margin-bottom:3px;border-radius:50%;background:#0f1012;box-shadow:0 0 0 1px #ffffff17;color:#6f6f77;font-size:15px;font-weight:600;transition:scale .3s cubic-bezier(.34,1.56,.5,1),box-shadow .3s,background .25s,color .25s}
+#contact-view .pc-who .pc-nm+small{font-size:10px;line-height:1.2;color:#74747c}
+#contact-view .few .pc-av{width:74px;height:74px;font-size:21px}
+#contact-view .pc-nm{max-width:100%;overflow:hidden;color:#92929a;font-size:11.5px;line-height:1.3;text-overflow:ellipsis;white-space:nowrap}
+#contact-view .online .pc-nm{color:#d4d4d8}
+#contact-view .online .pc-av{color:#f4f4f5;box-shadow:0 0 0 1.5px #4f9dff}
+#contact-view .checking .pc-av{animation:pc-breathe 1.4s ease-in-out infinite}
+@keyframes pc-breathe{50%{box-shadow:0 0 0 1.5px #ffffff45}}
+#contact-view .pc-who:hover .pc-av,#contact-view .pc-who:focus-visible .pc-av{scale:1.1}
+#contact-view .picked .pc-av{background:#4f9dff;color:#fff;box-shadow:0 0 0 3px #0a0a0b,0 0 0 4.5px #4f9dff;animation:none}
+#contact-view .picked .pc-nm{color:#8fc1ff;font-weight:600}
+/* The dot's centre sits on the ring at 45 degrees; the picked ring is 3px further out. */
+#contact-view .online .pc-av::after,#contact-view .picked .pc-av::after{content:'';position:absolute;left:calc(85.36% + .5px);top:calc(85.36% + .5px);translate:-50% -50%;width:11px;height:11px;box-sizing:content-box;border:2px solid #0a0a0b;border-radius:50%;background:#35c276}
+#contact-view .picked .pc-av::after{left:calc(85.36% + 2.65px);top:calc(85.36% + 2.65px)}
+#contact-view .pc-add .pc-av{border:1.5px solid #ffffff26;background:none;box-shadow:none}
+#contact-view .pc-add .pc-av::before,#contact-view .pc-add .pc-av::after{content:'';position:absolute;left:50%;top:50%;width:16px;height:2px;border-radius:1px;background:#8fc1ff;translate:-50% -50%}
+#contact-view .pc-add .pc-av::after{width:2px;height:16px}
+#contact-view .pc-add:hover .pc-av{border-color:#4f9dff;background:#4f9dff14}
+#contact-view .pc-x{position:absolute;right:calc(50% - 38px);top:2px;height:20px;min-width:20px;padding:0 6px;border:0;border-radius:10px;background:#26272b;color:#d4d4d8;font-size:11px;line-height:20px;cursor:pointer;opacity:0;transition:opacity .2s}
+#contact-view .few .pc-x{right:calc(50% - 46px);top:6px}
+#contact-view .pc-tile:hover .pc-x,#contact-view .pc-x:focus-visible,#contact-view .pc-x.sure{opacity:1}
+#contact-view .pc-x.sure{background:#f4f4f5;color:#141414;font-weight:600}
+
+/* the two eyes */
+#contact-view .pc-face{flex:none;display:flex;align-items:center;justify-content:center;gap:11px;width:66px;height:66px;border-radius:50%;background:#0a0a0b;box-shadow:0 0 0 1px #ffffff2b;transition:box-shadow .35s,opacity .35s}
+#contact-view .pc-face i{width:9px;height:20px;border-radius:5px;background:#f4f4f5;animation:pc-blink 5s infinite;transition:width .25s,height .25s,border-radius .25s}
+@keyframes pc-blink{0%,93%,100%{scale:1 1}96.5%{scale:1 .1}}
+#contact-view .pc-face.sleep{box-shadow:0 0 0 1px #ffffff14;opacity:.6}
+#contact-view .pc-face.sleep i{width:12px;height:3px;animation:none}
+#contact-view .pc-face.happy{gap:6px}
+#contact-view .pc-face.happy i{width:14px;height:10px;border-radius:50% 50% 0 0/100% 100% 0 0;animation:none}
+
+/* nothing yet, off */
+#contact-view .pc-middle{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;height:100%}
+#contact-view .pc-middle strong{font-size:17px;font-weight:600}
+#contact-view[data-screen=empty] .pc-body,#contact-view[data-screen=off] .pc-body{top:44px;bottom:0}
+#contact-view[data-screen=off] .pc-middle{gap:12px}
+#contact-view .pc-dozing{position:relative}
+#contact-view .pc-dozing .pc-face{animation:pc-doze 3.6s ease-in-out infinite}
+#contact-view .pc-dozing .pc-face.sleep{opacity:.85}
+#contact-view .pc-dozing .pc-zz{left:calc(100% + 2px);top:14px;opacity:1;color:#a1a1aa;font-size:15px}
+@keyframes pc-doze{50%{scale:1.05}}
+#contact-view .pc-crowd{display:flex;align-items:center;gap:14px;padding:0 0 0 48px;border:0;border-radius:32px;background:none;cursor:pointer}
+#contact-view .pc-stack{display:flex}
+#contact-view .pc-stack .pc-face{position:relative;width:64px;height:64px;gap:10px;margin-left:-11px;background:#2a2c30;box-shadow:0 0 0 3px #0a0a0b}
+#contact-view .pc-stack .pc-face:first-child{margin-left:0}
+#contact-view .pc-stack .pc-face:nth-child(1){z-index:4}
+#contact-view .pc-stack .pc-face:nth-child(2){z-index:3}
+#contact-view .pc-stack .pc-face:nth-child(3){z-index:2}
+#contact-view .pc-stack .pc-face i{width:8px;height:19px;border-radius:4px}
+#contact-view .pc-stack .tan{background:#dec9b5}
+#contact-view .pc-stack .blue{background:#4f9dff}
+#contact-view .pc-stack .white{background:#f4f4f5}
+#contact-view .pc-stack .tan i,#contact-view .pc-stack .white i{background:#141414}
+#contact-view .pc-plus{position:relative;width:34px;height:34px;border-radius:50%;background:#4f9dff1f;transition:background .15s}
+#contact-view .pc-plus::before,#contact-view .pc-plus::after{content:'';position:absolute;left:50%;top:50%;width:14px;height:2px;border-radius:1px;background:#8fc1ff;translate:-50% -50%}
+#contact-view .pc-plus::after{width:2px;height:14px}
+#contact-view .pc-crowd:hover .pc-plus{background:#4f9dff40}
+/* A small ring beats out of the plus: this is the thing to press. */
+#contact-view .pc-crowd .pc-plus{animation:pc-beat 1.8s ease-out infinite}
+@keyframes pc-beat{0%{outline:1.5px solid #4f9dffcc;outline-offset:0}70%,100%{outline:1.5px solid #4f9dff00;outline-offset:7px}}
+
+/* adding a contact */
+#contact-view .pc-adding{position:relative;height:100%}
+#contact-view .pc-seg{position:absolute;left:50%;top:0;transform:translateX(-50%);display:flex;padding:3px;border-radius:18px;background:#111214;white-space:nowrap}
+#contact-view .pc-seg button{height:28px;padding:0 16px;border:0;border-radius:14px;background:none;color:#8b8b93;font-size:12px;cursor:pointer}
+#contact-view .pc-seg button[aria-pressed=true]{background:#26272b;color:#f4f4f5;font-weight:550}
+#contact-view .pc-pane{position:absolute;left:0;right:0;top:44px;height:200px}
+#contact-view .pc-ticket{position:absolute;left:123px;top:35px;width:400px;height:150px;border-radius:22px;background:#111214;animation:pc-pop .5s cubic-bezier(.34,1.4,.5,1)}
+#contact-view .pc-ticket .pc-face{position:absolute;left:50%;top:-33px;margin-left:-33px}
+#contact-view .pc-code{position:absolute;left:0;right:0;top:40px}
+#contact-view .pc-code small{display:block;overflow:hidden;padding:0 16px;color:#74747c;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+#contact-view .pc-code strong{display:block;margin-top:5px;font:600 19px/1.2 'Cascadia Mono',Consolas,monospace;letter-spacing:.02em}
+#contact-view .pc-code strong span{color:#5f5f67}
+#contact-view .pc-tear{position:absolute;left:22px;right:22px;top:96px;height:1px;background:#ffffff14}
+#contact-view .pc-bite{position:absolute;left:-9px;top:87px;width:18px;height:18px;border-radius:50%;background:#0a0a0b}
+#contact-view .pc-bite+.pc-bite{left:auto;right:-9px}
+#contact-view .pc-foot{position:absolute;left:22px;right:18px;top:108px;display:flex;align-items:center;gap:10px;color:#8b8b93;font-size:11.5px;font-variant-numeric:tabular-nums}
+#contact-view .pc-foot .pc-pill{margin-left:auto;min-width:112px}
+#contact-view .pc-clock{flex:none;width:22px;height:22px;transform:rotate(-90deg);fill:none;stroke:#ffffff17;stroke-width:3;stroke-linecap:round}
+#contact-view .pc-clock-lit{stroke:#4f9dff}
+#contact-view .pc-enter{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;justify-content:center;gap:10px 14px;top:50px;height:92px}
+#contact-view .pc-field{width:330px;height:42px;padding:0 16px;border:0;border-radius:14px;outline:0;background:#141416;color:#f4f4f5;caret-color:#4f9dff;font-size:12.5px;text-align:center}
+#contact-view .pc-field:focus-visible{box-shadow:0 0 0 1.5px #4f9dff}
+#contact-view .pc-enter .pc-note{flex:0 0 100%}
+/* One width for "Connect" and "Connecting…": a wider word pushed the field and the face aside. A press on the
+   resting button falls through to the pane, which keeps the cursor in the field. */
+#contact-view .pc-connect{min-width:112px}
+#contact-view .pc-connect:disabled{pointer-events:none}
+#contact-view .pc-steps{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:center;gap:10px;color:#6f6f77;font-size:11.5px;white-space:nowrap}
+#contact-view .pc-steps span{display:flex;align-items:center;gap:7px}
+#contact-view .pc-steps b{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#17181a;font-size:10.5px}
+#contact-view .pc-steps span.now{color:#f4f4f5}
+#contact-view .pc-steps span.now b{background:#4f9dff;color:#fff}
+#contact-view .pc-steps i{width:22px;height:1px;background:#ffffff17}
+
+/* pairing: the number, the question, the answer */
+#contact-view .pc-pairing{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;height:100%}
+#contact-view .pc-digits{display:flex;gap:7px}
+#contact-view .pc-digits span{display:flex;align-items:center;justify-content:center;width:56px;height:76px;border-radius:16px;background:#141416;box-shadow:inset 0 0 0 1px #ffffff17;font-size:42px;font-weight:600;font-variant-numeric:tabular-nums;animation:pc-drop .55s cubic-bezier(.34,1.5,.5,1) both}
+#contact-view .pc-digits span:nth-child(3){margin-right:16px}
+@keyframes pc-drop{from{opacity:0;translate:0 -26px;scale:.7}}
+#contact-view .pc-ask{color:#8b8b93;font-size:11.5px}
+#contact-view .pc-actions{display:flex;gap:8px;margin-top:2px}
+#contact-view .pc-wait{margin:auto;color:#d4d4d8;font-size:14px;font-weight:500}
+
+/* the transfer: same height in every state, words and buttons trade places in the same spot */
+#contact-view .pc-flight{position:absolute;left:-3px;width:680px;top:72px;height:176px}
+#contact-view .pc-sky{position:absolute;left:-3px;top:46px;z-index:4;width:680px;height:232px;pointer-events:none}
+/* the picture sits a little higher while its top is only the faint path */
+#contact-view .pc-flight,#contact-view .pc-sky{transition:translate .4s}
+#contact-view .pc-flight[data-state=send],#contact-view .pc-flight[data-state=send]~.pc-sky{translate:0 -6px}
+#contact-view .pc-flight:is([data-state=paused],[data-state=offline]),#contact-view .pc-flight:is([data-state=paused],[data-state=offline])~.pc-sky{translate:0 -10px}
+#contact-view .pc-at{position:absolute;top:74px;transform:translate(-50%,-50%)}
+#contact-view .pc-at.me{left:90px}
+#contact-view .pc-at.them{left:590px}
+#contact-view .pc-name{position:absolute;left:50%;top:calc(100% + 10px);transform:translateX(-50%);max-width:170px;overflow:hidden;color:#d4d4d8;font-size:11.5px;text-overflow:ellipsis;white-space:nowrap}
+#contact-view .pc-ring{position:absolute;left:50%;top:50%;width:84px;height:84px;transform:translate(-50%,-50%) rotate(-90deg);fill:none;stroke:#ffffff14;stroke-width:3;stroke-linecap:round;opacity:0;transition:opacity .35s}
+#contact-view .pc-ring-lit{stroke:#4f9dff;transition:stroke-dashoffset .2s linear}
+#contact-view .pc-flight[data-state=send] .pc-ring{opacity:1}
+#contact-view .pc-zz{position:absolute;left:622px;top:36px;color:#6f6f77;font-weight:600;opacity:0;transition:opacity .5s}
+#contact-view .pc-zz span{position:absolute;opacity:0;animation:pc-zz 2.7s ease-out infinite}
+#contact-view .pc-zz span:nth-child(2){animation-delay:.9s}
+#contact-view .pc-zz span:nth-child(3){animation-delay:1.8s}
+@keyframes pc-zz{0%{opacity:0;translate:0 0;scale:.6}25%{opacity:1}100%{opacity:0;translate:14px -34px;scale:1.2}}
+#contact-view .pc-flight.asleep .pc-zz{opacity:1}
+#contact-view .pc-big{position:absolute;left:340px;top:84px;transform:translateX(-50%);width:360px;opacity:0;translate:0 8px;transition:opacity .2s,translate .2s;pointer-events:none}
+#contact-view .pc-big[data-for=send]{top:72px}
+#contact-view .pc-big b{display:block;overflow:hidden;padding-bottom:.25em;margin-bottom:-.25em;font-size:40px;font-weight:600;line-height:1.05;letter-spacing:-.03em;font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
+#contact-view .pc-big b.word{font-size:26px}
+#contact-view .pc-big small{display:block;overflow:hidden;margin-top:4px;color:#8b8b93;font-size:11.5px;font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
+#contact-view .pc-below{position:absolute;left:340px;top:146px;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap;opacity:0;visibility:hidden;translate:0 8px;transition:opacity .15s,translate .15s,visibility 0s .15s}
+#contact-view .pc-flight[data-state=send] .pc-big[data-for=send],
+#contact-view .pc-flight.told[data-state=paused] .pc-big[data-for=paused],
+#contact-view .pc-flight.told[data-state=done] .pc-big[data-for=done],
+#contact-view .pc-flight.told[data-state=offline] .pc-big[data-for=offline]{opacity:1;translate:0 0;transition:opacity .4s .2s,translate .45s .2s cubic-bezier(.3,1.4,.5,1)}
+#contact-view .pc-flight[data-state=send] .pc-below[data-for=send],
+#contact-view .pc-flight.still[data-state=paused] .pc-below[data-for=paused],
+#contact-view .pc-flight.still[data-state=done] .pc-below[data-for=done],
+#contact-view .pc-flight.still[data-state=offline] .pc-below[data-for=offline]{opacity:1;visibility:visible;translate:0 0;transition:opacity .35s,translate .45s cubic-bezier(.3,1.5,.5,1),visibility 0s}
+@media (prefers-reduced-motion:reduce){#contact-view *{animation:none!important;transition-duration:0s!important;transition-delay:0s!important}}

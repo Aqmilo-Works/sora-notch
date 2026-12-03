@@ -105,7 +105,7 @@ pub fn start(app: &AppHandle) {
                 if duplicate(&mut recent, &title, &detail) { continue; }
                 let claude = name.to_lowercase().contains("claude");
                 let finished = if claude { crate::agents::final_for(&title) } else { None };
-                if claude && finished.is_none() && crate::desktop::preferences(&app).feature_agents && (detail.starts_with("Allow Claude") || !crate::agents::agent_pending().is_empty()) { continue; }
+                if claude && finished.is_none() && crate::desktop::preferences(&app).feature_agents && crate::agents::ready() && (detail.starts_with("Allow Claude") || !crate::agents::agent_pending().is_empty()) { continue; }
                 let detail = finished.unwrap_or(detail);
                 let label = site.as_deref().unwrap_or(&name);
                 crate::history::add(label, &title, &detail, if is_browser(&name) { "" } else { &bundle });

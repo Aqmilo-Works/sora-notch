@@ -87,9 +87,6 @@
 #agents .ai-btn.primary{background:#f5f5f7;color:#050506}
 #agents .ai-btn.primary:hover{background:#fff}
 #agents .ai-btn:disabled{opacity:.35;pointer-events:none}
-#agents .ai-always{margin-right:auto}
-#agents .ai-card[data-kind=approval] .ai-actions{justify-content:flex-start}
-#agents .ai-card[data-kind=approval] .ai-btn.primary{margin-left:auto}
 #agents kbd{font:600 10px/1 Inter,sans-serif;padding:3px 5px;border-radius:5px;box-shadow:inset 0 0 0 1px currentColor;color:inherit;opacity:.55}
 #agents .ai-link{margin-right:auto;font-size:11.5px;color:var(--ink-2);text-decoration:underline;text-underline-offset:3px}
 #agents .ai-link:hover{color:var(--ink)}
@@ -110,10 +107,10 @@
 #agents .ai-changes+.ai-usage{border-top:1px solid #ffffff10;margin-top:4px;padding-top:7px}
 #agents .ai-limit{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:3px 8px;padding:2px 6px;--k:#30d158}
 #agents .ai-limit[data-level=mid]{--k:#ff9f0a}#agents .ai-limit[data-level=high]{--k:#ff453a}
-#agents .ai-limit span{font-size:12px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#agents .ai-limit span{font-size:12px;color:var(--ink);overflow-wrap:anywhere;min-width:0}
 #agents .ai-limit b{font-size:12px;font-weight:600;color:var(--k);font-variant-numeric:tabular-nums}
 #agents .ai-limit i{grid-column:1/-1;display:block;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--k) var(--fill),#ffffff14 var(--fill))}
-#agents .ai-limit small{margin-left:6px;font-size:10.5px;color:var(--ink-2)}
+#agents .ai-limit small{margin-left:6px;font-size:10.5px;color:var(--ink-2);white-space:nowrap}
 /* Switcher: one row of agent marks; the one on the card is lit, a dot tells its state. */
 #agents .ai-switch{flex:none;padding:4px 2px 2px}
 #agents .ai-switch h3{margin:0 6px 4px;font-size:11px;font-weight:600;color:var(--ink-2);letter-spacing:.2px}
@@ -133,13 +130,32 @@
 #agents .ai-input:focus{background:#ffffff14}
 #agents .ai-input::placeholder{color:#6e6e73}
 #agents .ai-sheet-title small{margin-left:8px;font-size:11px;font-weight:400;color:var(--ink-2)}
-#agents .ai-card[data-kind=recap] .ai-body{gap:6px;overflow:hidden}
-#agents .ai-card[data-kind=recap] .ai-btn{height:26px;font-size:12px}
-#agents .ai-recap-line{margin:0;font-size:11.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#agents .ai-recap{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 12px;margin:0}
-#agents .ai-recap div{display:flex;flex-direction:column;min-width:0}
-#agents .ai-recap b{font-size:15px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#agents .ai-card[data-kind=recap] .ai-body{overflow:hidden}
+#agents .ai-card[data-kind=recap] .ai-btn{height:24px;padding:0 11px;font-size:11.5px}
+#agents .ai-recap-head{display:flex;align-items:center;gap:10px;min-width:0}
+#agents .ai-recap-pages{display:flex;flex:none;gap:12px;min-width:0;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+#agents .ai-recap-pages>*{flex:0 0 100%;min-width:0;box-sizing:border-box;scroll-snap-align:start}
+#agents .ai-recap-tabs{display:flex;gap:4px;margin-left:auto}
+#agents .ai-recap-tab{height:20px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--ink-2);font-family:inherit;font-size:11px;font-weight:600;line-height:20px}
+#agents .ai-recap-tab[aria-pressed=true]{background:#ffffff14;color:var(--ink)}
+#agents .ai-recap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
+#agents .ai-recap div{display:flex;flex-direction:column;justify-content:center;min-width:0;padding:0 12px;border-radius:10px;background:#111113}
+#agents .ai-recap b{font-size:16px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #agents .ai-recap small{font-size:10.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#agents .ai-heat{display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
+#agents .ai-heat-grid{display:grid}
+#agents .ai-heat small{min-height:0;font-size:10px;line-height:12px;color:var(--ink-2);white-space:nowrap}
+#agents .ai-heat i{border-radius:2px;background:#1f1f22}
+#agents .ai-heat.on i{animation:ai-heat-in .35s ease backwards}
+#agents .ai-heat i[data-level="1"]{background:#173a63}
+#agents .ai-heat i[data-level="2"]{background:#215691}
+#agents .ai-heat i[data-level="3"]{background:#3478c6}
+#agents .ai-heat i[data-level="4"]{background:#6fb0ff}
+@keyframes ai-heat-in{from{opacity:0;scale:.4}}
+@media (prefers-reduced-motion:reduce){#agents .ai-heat.on i{animation:none}}
+#agents .ai-recap-foot{display:flex;align-items:center;gap:12px;min-width:0}
+#agents .ai-recap-foot .ai-actions{flex:none;gap:6px;margin:0 0 0 auto}
+#agents .ai-recap-line{margin:0;min-width:0;font-size:11.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #agents .ai-use-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(66px,1fr));row-gap:8px}
 #agents .ai-use{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;--on:#30d158}
 #agents .ai-use[data-level=mid]{--on:var(--amber)}
@@ -154,19 +170,31 @@
 
 .ai-running{font-size:12px;color:var(--ink-2);font-weight:500;white-space:nowrap;padding-right:6px}
 @media(prefers-reduced-motion:reduce){#agents *{animation:none!important}}
-/* An agent's question gets a taller panel (agents-question, labs.js), only as tall as it needs (--q-h, up to 384): the
-   question (up to three lines), and its options as roomy full-width rows, the label over a one-line description; four
-   options two by two, two side by side. Answer in terminal sits in the header. Nothing scrolls or is cut. */
+/* An agent's question gets a taller panel (agents-question, labs.js), only as tall as it needs (--q-h, up to 580): the
+   question (up to three lines), and its options two by two, the label over a description of up to two lines, with
+   "Other…" as the last one. Answer in terminal sits in the header. Nothing scrolls, and the bottom is never tight. */
 .notch[data-view="agents-question"]:not(.compact),body.panel-mode .notch[data-view="agents-question"]{height:var(--q-h,384px)!important}
 .notch[data-view="agents-question"] #agents{height:calc(var(--q-h,384px) - 66px)}
 /* Centred: when the question needs less than the normal panel, the room left is shared above and below */
 #agents .ai-card[data-kind=question]{justify-content:center;gap:12px}
 #agents .ai-card[data-kind=question] .ai-q{flex:none;max-height:none;font-size:14px;line-height:1.42;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 #agents .ai-card[data-kind=question] .ai-opts{flex:none;flex-direction:column;flex-wrap:nowrap;gap:8px;max-height:none;overflow:visible}
-/* Two options side by side; four, two by two */
-#agents .ai-card[data-kind=question] .ai-opts:has(> :nth-child(4)),#agents .ai-card[data-kind=question] .ai-opts:has(> :nth-child(2):last-child){display:grid;grid-template-columns:1fr 1fr}
+/* Two by two; "Other…" alone on its row takes the whole row */
+#agents .ai-card[data-kind=question] .ai-opts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#agents .ai-card[data-kind=question] .ai-other:nth-child(odd){grid-column:1/-1}
 #agents .ai-card[data-kind=question] .ai-opt{flex:none;max-width:none;width:100%;min-height:0;padding:10px 16px;border-radius:14px;gap:3px}
-#agents .ai-card[data-kind=question] .ai-opt small{line-height:1.35}
+#agents .ai-card[data-kind=question] .ai-opt small{line-height:1.35;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+#agents .ai-card[data-kind=question] .ai-opt.on{box-shadow:inset 0 0 0 1.5px #4f9dff}
+#agents .ai-type .ai-input:focus{outline:1.5px solid #4f9dff;outline-offset:-1.5px}
+#agents .ai-type{flex:none;display:flex;flex-direction:column;gap:10px}
+/* The room around the words is a border, not padding: padding scrolls away with them. Six lines, then it scrolls. */
+#agents .ai-type .ai-input{flex:none;min-width:0;padding:0;border:solid transparent;border-width:11px 14px;line-height:19px;max-height:136px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ffffff33 transparent}
+/* A typed answer on its tile: up to three lines */
+#agents .ai-card[data-kind=question] .ai-other b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
+#agents .ai-type .ai-input.bad::placeholder{color:#ff6961}
+/* Room under the last row, counted into the panel's height (labs.js) */
+#agents .ai-card[data-kind=question]{padding-bottom:8px}
+/* The other ways sit right beside the main button, which stays last */
 #agents .ai-card[data-kind=question] .ai-actions{flex:none;justify-content:flex-end}
 #agents .ai-right{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
 #agents .ai-right .ai-link{font-size:12px}
