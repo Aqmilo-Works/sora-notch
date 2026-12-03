@@ -13,7 +13,7 @@ A little black notch with a face lives at the top of your screen. Click it and i
 ![Rust](https://img.shields.io/badge/Rust-Tauri%202-000000?logo=rust&logoColor=white)
 ![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
 
-<a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.0.0/SoraNotch-1.0.0-x64.msi"><img src="docs/download/windows.png" alt="Download for Windows (.msi)" height="44"></a>
+<a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.1.0/SoraNotch-1.1.0-x64.msi"><img src="docs/download/windows.png" alt="Download for Windows (.msi)" height="44"></a>
 <a href="https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" height="44"></a>
 <a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.0.0/SoraNotch-1.0.0-macOS.dmg"><img src="docs/download/macos.png" alt="Download for macOS (.dmg)" height="44"></a>
 
