@@ -4,7 +4,8 @@
 //   icons/dmg-background.png  the install window, light (Finder writes the icons' names in black): Sora on the left,
 //                             Applications on the right, an arrow between;
 //   icons/tray-mac.png        the menu bar icon: the face's two eyes in black on transparent (a template image);
-//   icons/icon.png, icon.ico  the same logo for Windows and the Store.
+//   icons/icon.png, icon.ico  the logo for Windows and the Store: full bleed (no margin or shadow, which made it look
+//                             smaller than other apps there).
 // usage: node tools/mac-icons/render.cjs
 const path = require('path');
 const fs = require('fs');
@@ -45,9 +46,9 @@ const dmg = `<div style="width:${W}px;height:${H}px;position:relative;font-famil
   await shoot(icon, 'mac/512x512@2x.png', 1024, 1024, 1);
   await shoot(tray, 'tray-mac.png', 72, 36, 1);
   await shoot(dmg, 'dmg-background.png', W, H, 1);
-  // Windows, the Store's logos (msix/build-msix.ps1) and the README use the Mac icon itself: the same tile, corners,
-  // shadow and margin, so Sora has one icon everywhere. icon.ico holds PNG images at the sizes Windows asks for.
-  const win = n => icon.replace('width="1024" height="1024"', `width="${n}" height="${n}"`);
+  // Windows, the Store's logos (msix/build-msix.ps1) and the README use the logo's own tile, edge to edge: Windows adds
+  // no margin of its own. icon.ico holds PNG images at the sizes Windows asks for.
+  const win = n => `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="0 0 1024 1024">${inner}</svg>`;
   await shoot(win(256), 'icon.png', 256, 256, 1);
   const sizes = [16, 24, 32, 48, 64, 256], pngs = [];
   for (const n of sizes) { await shoot(win(n), `ico-${n}.png`, n, n, 1); pngs.push(fs.readFileSync(path.join(full, 'icons', `ico-${n}.png`))); fs.unlinkSync(path.join(full, 'icons', `ico-${n}.png`)); }
