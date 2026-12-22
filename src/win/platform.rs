@@ -129,6 +129,17 @@ pub(crate) fn media_read(with_art: bool) -> AppResult<Option<Media>> {
     if let Some(art) = &artwork { if let Ok(mut a) = ART.lock() { if a.0 != key { *a = (key, art.clone()); } } }
     Ok(Some(Media { title: properties.Title().map_err(err)?.to_string(), artist: properties.Artist().map_err(err)?.to_string(), album: properties.AlbumTitle().map_err(err)?.to_string(), source: session.SourceAppUserModelId().map_err(err)?.to_string(), playing, position: position.clamp(0.0, duration.max(0.0)), duration, playback_rate, artwork, can_seek: controls.IsPlaybackPositionEnabled().unwrap_or(false), can_play: controls.IsPlayPauseToggleEnabled().unwrap_or(false), can_next: controls.IsNextEnabled().unwrap_or(false), can_previous: controls.IsPreviousEnabled().unwrap_or(false) }))
 }
+/// Every session that is playing now, as [source, title, artist, album] (the page's `media_read` only sees the current one).
+pub(crate) fn media_playing() -> AppResult<Vec<[String; 4]>> {
+    let mut out = Vec::new();
+    for s in media_manager()?.GetSessions().map_err(err)? {
+        if s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).ok() != Some(PlaybackStatus::Playing) { continue; }
+        let Some(p) = s.TryGetMediaPropertiesAsync().ok().and_then(|a| a.get().ok()) else { continue };
+        let text = |r: windows::core::Result<windows::core::HSTRING>| r.map(|h| h.to_string()).unwrap_or_default();
+        out.push([text(s.SourceAppUserModelId()), text(p.Title()), text(p.Artist()), text(p.AlbumTitle())]);
+    }
+    Ok(out)
+}
 /// Drives the current Windows media session: "toggle", "next", "previous" or "seek" (position in seconds).
 pub(crate) fn media_command(action: &str, position: Option<f64>) -> AppResult<()> {
         let session = media_manager()?.GetCurrentSession().map_err(err)?;

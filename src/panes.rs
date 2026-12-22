@@ -14,7 +14,11 @@ pub async fn open_settings(app: tauri::AppHandle, section: Option<String>) -> Re
     let url = match section.as_deref() { Some(s) if s.chars().all(|c| c.is_ascii_alphanumeric()) => format!("settings.html?section={}", s), _ => "settings.html".to_string() };
     WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(url.into()))
         .title("Sora Settings").inner_size(900.0, 620.0).resizable(false).decorations(false).transparent(true).shadow(false).center().focused(true)
-        .build().map(|w| crate::platform::show_on_top(&w)).map_err(|e| e.to_string())
+        .build().map(|w| {
+            // Closed with a Size slider still held: no preview stays behind.
+            w.on_window_event(|e| if matches!(e, tauri::WindowEvent::Destroyed) { for part in 0..3 { crate::desktop::preview_notch_size(part, None); } });
+            crate::platform::show_on_top(&w)
+        }).map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub fn window_close(window: tauri::WebviewWindow) { let _ = window.close(); }

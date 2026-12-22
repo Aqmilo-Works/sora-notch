@@ -21,14 +21,9 @@ function show(name) {
 }
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => { $('filter').value = ''; applyFilter(); show(b.dataset.section); });
 show(new URLSearchParams(location.search).get('section') || 'general');
-// The Microsoft Store edition has no Meeting or Chat (the GitHub edition has everything): drop their tabs (search
-// skips panels without a tab) and the Beta frame. AI Agent stays.
+// The Microsoft Store edition has every feature; only updating is the Store's job.
 if (native) invoke('labs_state').then(f => {
   if (!f?.store) return;
-  for (const s of ['meeting', 'chats']) document.querySelector(`.tab[data-section="${s}"]`)?.remove();
-  SECTIONS = SECTIONS.filter(s => s !== 'meeting' && s !== 'chats');
-  document.querySelector('.tab-set.adv')?.remove();
-  // The Store keeps it up to date: no update button.
   $('updates-title')?.remove(); $('updates-group')?.remove();
   show(document.querySelector('.tab.active')?.dataset.section || 'general');
 }).catch(() => {});
@@ -83,11 +78,13 @@ const modsLabel = mods => MAC ? mods.map(m => SYMBOL[m]).join('') : mods.join(' 
 if (MAC) {
   document.documentElement.classList.add('mac');
   document.querySelector('.tab-set.adv')?.remove();
+  // The Mac's notch still has the older mascot: nothing to choose there.
   SECTIONS = SECTIONS.filter(s => s !== 'meeting' && s !== 'chats');
   // Inline, so the search filter (which sets .hidden on rows and groups) never brings them back.
   const gone = el => el && el.style.setProperty('display', 'none', 'important');
-  const placement = [...document.querySelectorAll('#panel-notch .group-title')].find(h => h.textContent.trim() === 'Placement');
-  gone(placement); gone(placement?.nextElementSibling);
+  // Placement, sizes and mascot: its own Size group (Small or Large) is added below instead.
+  const look = document.getElementById('look-title');
+  gone(look); gone(look?.nextElementSibling);
   gone(document.getElementById('edge-toggle')?.closest('.row'));
   gone(document.getElementById('game-mode-seg')?.closest('.row'));
   gone(document.getElementById('hide-chat-toggle')?.closest('.group'));
@@ -206,7 +203,11 @@ if (native) {
 
 // ---- Notch preferences ----
 let desktop = null, desktopBusy = false;
-const desktopControls = ['shortcut-record', 'maximize-toggle', 'edge-toggle', 'hide-chat-toggle', 'size-input'];
+// The Size sliders, in the order preview_notch_size counts them.
+const SIZES = [['size', 'notch_size'], ['panel-size', 'panel_size'], ['notice-size', 'notification_size']];
+// Settings → Mascot: the saved name of each switch, and how it starts.
+const mascotNow = () => ({ head: 'circle', sleep: 3, ...desktop?.mascot });
+const desktopControls = ['shortcut-record', 'maximize-toggle', 'edge-toggle', 'hide-chat-toggle', ...SIZES.map(([id]) => id + '-input')];
 function showMeetingTiming() {
   const live = !!desktop?.meeting_realtime;
   const local = !!desktop?.feature_local_ai && aiSeen?.parts.some(x => x.part.group === 'transcript' && x.part.kind === 'model' && x.installed && x.ready !== false);
@@ -233,6 +234,10 @@ function showMeetingTiming() {
   note.textContent = live ? (source === 'cloud' && !cloud?.audio_local ? 'Uploads audio during the meeting.' : 'Higher CPU and RAM use.') : 'Starts after recording.';
   note.classList.toggle('timing-warning', live);
 }
+function showMascot() {
+  const m = mascotNow();
+  setSeg($('mascot-head'), m.head); setSeg($('mascot-sleep'), String(m.sleep));
+}
 function showDesktop(snapshot) {
   desktop = snapshot.preferences;
   $('shortcut-record').textContent = keysLabel(desktop.shortcut);
@@ -242,15 +247,18 @@ function showDesktop(snapshot) {
   setSeg($('game-mode-seg'), desktop.game_mode);
   setSeg($('position-seg'), desktop.notch_position || 'center');
   if ($('mac-notch-size')) { setSeg($('mac-notch-size'), (desktop.notch_size ?? 100) >= 70 ? 'large' : 'small'); setSeg($('mac-notice-size'), desktop.notice_size === 'large' ? 'large' : 'small'); }
-  $('size-input').value = desktop.notch_size ?? 100; $('size-out').textContent = $('size-input').value + '%';
+  for (const [id, key] of SIZES) if (!heldSliders.has(id + '-input')) { $(id + '-input').value = desktop[key] ?? desktop.notch_size ?? 100; $(id + '-out').textContent = $(id + '-input').value + '%'; }
   setSeg($('display-seg'), desktop.notch_display || 'primary');
   setSeg($('meeting-lang-seg'), desktop.meeting_language || 'auto');
+  showMascot();
   showMeetingTiming();
   showLabs(desktop);
   $('desktop-status').textContent = !snapshot.shortcut_active && desktop.shortcut !== 'None' ? 'Shortcut unavailable. Record another combination.' : '';
 }
-const desktopSegs = ['meeting-timing','meeting-source','game-mode-seg', 'position-seg', 'display-seg', 'size-range', 'meeting-lang-seg'];
-function lockDesktop(on) { desktopControls.forEach(id => $(id).disabled = on); desktopSegs.forEach(id => $(id).classList.toggle('disabled', on)); }
+const desktopSegs = ['mascot-head', 'mascot-sleep', 'meeting-timing','meeting-source','game-mode-seg', 'position-seg', 'display-seg', ...SIZES.map(([id]) => id + '-range'), 'meeting-lang-seg'];
+// A Size slider held down is never locked: disabling it would end the drag under the pointer.
+const heldSliders = new Set();
+function lockDesktop(on) { desktopControls.forEach(id => { if (!heldSliders.has(id)) $(id).disabled = on; }); desktopSegs.forEach(id => $(id).classList.toggle('disabled', on)); }
 // One button per connected display; with a single display the row is not needed.
 async function loadDisplays() {
   let displays = [];
@@ -277,6 +285,7 @@ async function saveDesktop(change = {}) {
   finally { desktopBusy = false; lockDesktop(false); }
 }
 ['maximize-toggle', 'edge-toggle', 'hide-chat-toggle'].forEach(id => $(id).addEventListener('change', () => saveDesktop()));
+['head', 'sleep'].forEach(k => $('mascot-' + k).onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ mascot: { ...mascotNow(), [k]: k === 'sleep' ? Number(b.dataset.v) : b.dataset.v } }); });
 $('meeting-lang-seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ meeting_language: b.dataset.v }); };
 $('game-mode-seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ game_mode: b.dataset.v }); };
 if ($('mac-notch-size')) {
@@ -287,24 +296,38 @@ if ($('mac-notch-size')) {
   $(id).onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ [key]: b.dataset.v }); });
 $('shortcut-record').onclick = () => startRecording($('shortcut-record'), 'notch', on => invoke('set_shortcut_capture', { capturing: on }), value => saveDesktop({ shortcut: value }), $('desktop-status'), () => desktop?.shortcut || '');
 
-// The notch follows the handle while it is dragged (a preview); the size is saved when the handle is let go.
-$('size-input').addEventListener('input', () => { $('size-out').textContent = $('size-input').value + '%'; if (native) invoke('preview_notch_size', { size: Number($('size-input').value) }).catch(() => {}); });
-$('size-input').addEventListener('change', async () => { await saveDesktop({ notch_size: Number($('size-input').value) }); if (native) invoke('preview_notch_size', { size: null }).catch(() => {}); });
+// While a slider is held, the notch, the panel's outline or a sample notification shows its size live, for as long as it is
+// held. Let go, the size is saved and the preview ends.
+SIZES.forEach(([id, key], part) => {
+  const input = $(id + '-input');
+  let live = false;
+  const preview = size => { live = size !== null; if (native) invoke('preview_notch_size', { part, size }).catch(() => {}); };
+  input.addEventListener('input', () => { $(id + '-out').textContent = input.value + '%'; preview(Number(input.value)); });
+  input.addEventListener('pointerdown', () => heldSliders.add(input.id));
+  input.addEventListener('change', async () => {
+    // Another save (Settings makes some by itself) may still run: this size waits for it instead of being dropped.
+    while (desktopBusy) await new Promise(r => setTimeout(r, 50));
+    await saveDesktop({ [key]: Number(input.value) });
+    // Held again meanwhile: that preview stays.
+    if (!heldSliders.has(input.id)) preview(null);
+  });
+  // Let go where it started: no change event comes.
+  addEventListener('pointerup', () => { heldSliders.delete(input.id); if (live && Number(input.value) === desktop?.[key]) preview(null); });
+  addEventListener('pointercancel', () => { heldSliders.delete(input.id); if (live) preview(null); });
+});
 
 
 if (native) { loadStartup(); loadDesktop(); }
 
 // ---- Labs (docs/sora): each module is off until switched on here; saved with the other preferences.
-const LABS = { 'lab-agents': 'feature_agents', 'lab-meeting': 'feature_meeting', 'agy-approvals': 'agy_approvals', 'agent-usage': 'agent_usage', 'agent-sounds': 'agent_sounds', 'lab-whatsapp': 'feature_whatsapp', 'lab-telegram': 'feature_telegram' };
+const LABS = { 'lab-agents': 'feature_agents', 'lab-meeting': 'feature_meeting', 'agy-approvals': 'agy_approvals', 'agent-usage': 'agent_usage', 'agent-sounds': 'agent_sounds', 'lab-whatsapp': 'feature_whatsapp' };
 function showLabs(p) {
   for (const [id, key] of Object.entries(LABS)) $(id).checked = key === 'agent_sounds' ? p[key] !== false : !!p[key];
   $('labs-agents').hidden = !p.feature_agents; $('labs-meeting').hidden = !p.feature_meeting;
   if (p.feature_agents) { loadHooks(); loadRecapSwitch(); }
   if (p.feature_meeting) { loadMeeting(); loadAi(); loadCloud(); }
   $('labs-whatsapp').hidden = !p.feature_whatsapp;
-  if (p.feature_whatsapp) loadWa(); else $('ca-whatsapp').textContent = 'Off';
-  $('labs-telegram').hidden = !p.feature_telegram;
-  if (p.feature_telegram) loadTg(); else $('ca-telegram').textContent = 'Off';
+  if (p.feature_whatsapp) loadWa();
 }
 // "More options" style folds: a plain text button that opens the block below it (search opens them all).
 document.querySelectorAll('.fold-btn').forEach(b => b.onclick = () => { const f = $(b.dataset.fold), open = !f.classList.contains('open'); f.classList.toggle('open', open); b.setAttribute('aria-expanded', String(open)); });
@@ -396,19 +419,10 @@ const SINGLE = BUNDLES.flatMap(p => [
   { group: 'summary', key: 'Qwen3.5 ' + (p.key === 'Lite' ? '2B' : '4B'), model: p.summary, single: true },
 ]);
 const componentIds = (group, model) => group === 'summary' ? ['llama-engine','llama-vulkan',model] : ['speech-engine','speech-vad','speaker-engine','speaker-seg','speaker-voice',model];
-function activateModel(p) {
-  if (p.summary) return {meeting_package:p.key,meeting_asr:p.model,meeting_summary:p.summary};
-  const previous = BUNDLES.find(b => b.key === desktop?.meeting_package);
-  return {meeting_asr:desktop?.meeting_asr || previous?.model || '', meeting_summary:desktop?.meeting_summary || previous?.summary || '', meeting_package:'', [p.group === 'summary' ? 'meeting_summary' : 'meeting_asr']:p.model};
-}
+const activateModel = p => ({meeting_package:p.key,meeting_asr:p.model,meeting_summary:p.summary});
 const SHARED = { transcript: ['whisper-engine', 'whisper-vad', 'speaker-engine', 'speaker-seg', 'speaker-voice'], summary: ['llama-engine'] };
 let pkgRunning = null, pkgCancel = false, aiSeen = null, autoTranscript = false;
 const pkgIds = p => p.summary ? [...componentIds('transcript',p.model), ...componentIds('summary',p.summary)] : p.single ? componentIds(p.group,p.model) : [...SHARED[p.group], p.model];
-function hasIndividualModels(status) {
-  if (desktop?.meeting_package) return false;
-  const picks = [desktop?.meeting_asr, desktop?.meeting_summary];
-  return status.parts.some(x => x.installed && picks.includes(x.part.id));
-}
 async function loadAi() {
   let s; try { s = await invoke('ai_status'); } catch (e) { $('ai-status').textContent = message(e); return; }
   aiSeen = s;
@@ -423,23 +437,21 @@ async function loadAi() {
     const got = items.reduce((n, x) => n + (x.installed ? (x.progress?.total || x.part.size) : x.progress?.state === 'downloading' ? x.progress.got : 0), 0);
     const el = document.createElement('div'); el.className = 'row pkg-card'; el.dataset.find = 'meeting ' + p.group + ' ' + p.key.toLowerCase() + ' ' + (m?.part.name || '').toLowerCase();
     // Every card has the same parts in the same places, so nothing shifts while one downloads.
-    const active = p.summary ? desktop?.meeting_package === p.key : p.single && !missing.length && s.selected?.[p.group] === p.model;
+    const active = p.summary && desktop?.meeting_package === p.key;
     const head = document.createElement('div'); head.className = 'pkg-head';
     const name = document.createElement('strong'); name.textContent = p.key; head.append(name);
     if (p.model === r[p.group]) { const rec = document.createElement('span'); rec.className = 'pkg-rec'; rec.textContent = 'Recommended'; head.append(rec); }
-    const what = document.createElement('small'); what.className = 'pkg-model'; what.textContent = p.single ? (p.group === 'summary' ? 'Local summary' : 'Local transcript') : p.summary ? [m.part.name, byId[p.summary].part.name].join(' + ') : m?.part.name || p.model;
+    const what = document.createElement('small'); what.className = 'pkg-model'; what.textContent = p.summary ? [m.part.name, byId[p.summary].part.name].join(' + ') : m?.part.name || p.model;
     const note = document.createElement('small'); note.className = 'pkg-note'; note.textContent = p.summary ? (active ? 'In use' : 'Transcript and summary') : m?.part.detail || '';
     const size = document.createElement('span'); size.className = 'pkg-size'; size.textContent = gbOf(total);
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'button';
     btn.textContent = busy ? 'Cancel' : missing.length ? 'Install' : 'Remove';
     // Progress fills the button itself, so the card keeps its height while downloading.
     if (busy) { const pct = Math.round(100 * got / Math.max(1, total)); btn.classList.add('progress'); btn.style.setProperty('--p', pct + '%'); const n = document.createElement('b'); n.textContent = pct + '%'; btn.append(n); }
-    const bundleLocked = p.summary && missing.length > 0 && hasIndividualModels(s);
-    btn.disabled = (anyBusy && !busy) || (bundleLocked && !busy);
-    if (bundleLocked) btn.title = 'Remove individual models to install a package.';
+    btn.disabled = anyBusy && !busy;
     btn.onclick = () => runPackage(p);
     const foot = document.createElement('div'); foot.className = 'pkg-foot'; foot.append(size);
-    const grouped = p.summary || p.single;
+    const grouped = p.summary;
     const actions = grouped ? document.createElement('div') : foot;
     if (grouped) { actions.className = 'pkg-actions'; foot.append(actions); }
     if (grouped && !missing.length && !active) {
@@ -453,10 +465,6 @@ async function loadAi() {
     return el;
   };
   $('meeting-bundles').hidden = !byId['speech-engine'];
-  $('meeting-individual').hidden = !byId['speech-engine'];
-  for (const [id, group] of [['individual-asr','transcript'],['individual-summary','summary']]) {
-    $(id).replaceChildren(...SINGLE.filter(p => byId['speech-engine'] && p.group === group).map(card));
-  }
   showMeetingTiming();
   $('meeting-legacy').hidden = !!byId['speech-engine'];
   $('pkgs-bundles').replaceChildren(...packages.filter(p => p.summary).map(card));
@@ -473,14 +481,6 @@ async function loadAi() {
     if (!has && !anyBusy && !byId['speech-engine']) runPackage(want);
   }
 }
-$('individual-model-switch').onclick = e => {
-  const button = e.target.closest('button[data-v]');
-  if (!button) return;
-  const group = button.dataset.v;
-  setSeg($('individual-model-switch'), group);
-  $('individual-asr').hidden = group !== 'transcript';
-  $('individual-summary').hidden = group !== 'summary';
-};
 $('meeting-source').onclick = e => {
   const b = e.target.closest('button[data-v]');
   if (b && !b.disabled && !desktopBusy) saveDesktop({meeting_source:b.dataset.v});
@@ -498,7 +498,6 @@ $('meeting-timing').onclick = async e => {
 async function runPackage(p) {
   if (!aiSeen) return;
   const items = pkgIds(p).map(id => aiSeen.parts.find(x => x.part.id === id)).filter(Boolean);
-  if (p.summary && items.some(x => !x.installed) && hasIndividualModels(aiSeen) && !pkgRunning) return;
   $('ai-status').textContent = '';
   if (pkgRunning || items.some(x => x.progress?.state === 'downloading')) { pkgCancel = true; for (const x of items) if (x.progress?.state === 'downloading') invoke('ai_cancel_download', { id: x.part.id }).catch(() => {}); return; }
   const missing = items.filter(x => !x.installed);
@@ -508,11 +507,11 @@ async function runPackage(p) {
         (o.summary ? (o.model !== p.model && aiSeen.parts.some(x => x.part.id === o.model && x.installed)) :
           (o.model !== id && aiSeen.parts.some(x => x.part.id === o.model && x.installed))));
       const removed = [p.model, p.summary];
-      const needed = id => p.single || p.summary
+      const needed = id => p.summary
         ? SINGLE.some(o => !removed.includes(o.model) && aiSeen.parts.some(x => x.part.id === o.model && x.installed) && pkgIds(o).includes(id))
         : stay(id);
       for (const x of items) if (!needed(x.part.id)) await invoke('ai_remove', { id: x.part.id });
-      if (p.summary || p.single) {
+      if (p.summary) {
         const prefs = {};
         const bundle = BUNDLES.find(b => b.key === desktop?.meeting_package);
         if (bundle && [bundle.model,bundle.summary].some(id => removed.includes(id))) prefs.meeting_package = '';
@@ -523,7 +522,7 @@ async function runPackage(p) {
     } else {
       pkgRunning = p; pkgCancel = false; loadAi();
       for (const x of missing) { if (pkgCancel) break; const run = invoke('ai_download', { id: x.part.id }); setTimeout(loadAi, 300); await run; }
-      if ((p.summary || p.single) && !pkgCancel) await saveDesktop({...activateModel(p), feature_local_ai:true});
+      if (p.summary && !pkgCancel) await saveDesktop({...activateModel(p), feature_local_ai:true});
     }
   } catch (e) { if (!pkgCancel && !/cancel/i.test(message(e))) $('ai-status').textContent = message(e); }
   finally { pkgRunning = null; pkgCancel = false; loadAi(); }
@@ -682,7 +681,6 @@ const WA_TEXT = { off: 'Off', missing: 'Helper missing: modules\\sora-wa.exe', s
 function drawWa(st) {
   const linkedish = st.state === 'linked' || st.state === 'offline';
   $('wa-status').textContent = (WA_TEXT[st.state] || st.state) + (linkedish && st.me ? ' as ' + st.me : '');
-  $('ca-whatsapp').textContent = st.state === 'off' ? 'Off' : linkedish ? (st.state === 'linked' ? 'Linked' : 'Offline') : st.state === 'missing' ? 'Helper missing' : st.state === 'qr' ? 'Linking' : 'Not linked';
   const b = $('wa-link');
   b.textContent = linkedish ? 'Unlink' : st.state === 'qr' ? 'New code' : 'Link';
   b.disabled = st.state === 'missing' || st.state === 'starting';
@@ -704,20 +702,10 @@ $('wa-link').onclick = async () => {
 };
 if (native) window.__TAURI__.event.listen('wa-state', e => drawWa(e.payload));
 
-// ---- Chats: the apps on the left, the chosen app's settings on the right. Brand marks come from the notch (notch_ui.rs MARKS).
-function chatApp(name) {
-  for (const b of document.querySelectorAll('.chat-app')) { const on = b.dataset.app === name; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
-  for (const s of document.querySelectorAll('.chat-sec')) s.classList.toggle('on', s.id === 'chat-' + name);
-}
-document.querySelectorAll('.chat-app').forEach(b => b.onclick = () => chatApp(b.dataset.app));
+// ---- Chats. Brand marks come from the notch (notch_ui.rs MARKS).
 // How long the History tab keeps what was said (history.rs).
 invoke('history_keep').then(days => setSeg($('history-seg'), days)).catch(() => {});
 $('history-seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (b) invoke('history_set_keep', { days: Number(b.dataset.v) }).then(() => setSeg($('history-seg'), b.dataset.v)).catch(() => {}); };
-$('chat-apps').addEventListener('keydown', e => {
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  const all = [...document.querySelectorAll('.chat-app')], i = all.findIndex(b => b.classList.contains('on'));
-  const next = all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]; e.preventDefault(); next.focus(); chatApp(next.dataset.app);
-});
 invoke('app_marks').then(list => {
   const hex = n => '#' + Number(n).toString(16).padStart(6, '0');
   for (const node of document.querySelectorAll('.chat-logo[data-mark]')) {
@@ -726,30 +714,3 @@ invoke('app_marks').then(list => {
     node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + m.path + '"/></svg>';
   }
 }).catch(() => { for (const node of document.querySelectorAll('.chat-logo[data-mark]')) node.textContent = node.dataset.mark[0]; });
-
-// ---- Telegram (src/telegram.rs, TDLib): sign in with the phone number, the code, then the two-step password if any.
-const TG_TEXT = { off: 'Off', missing: 'Engine missing: modules\\sora-tg.exe or tdjson.dll', nokey: 'This build has no Telegram app key', starting: 'Starting…', phone: 'Not signed in', code: 'Waiting for the code', password: 'Waiting for your password', ready: 'Signed in', closing: 'Signing out…', error: 'Not signed in' };
-const TG_ASK = { phone: ['Phone number', 'text', '+62 812 3456 7890', 'tel'], code: ['Code', 'text', '12345', 'one-time-code'], password: ['Two-step password', 'password', '', 'current-password'] };
-let tgStep = '';
-function drawTg(st) {
-  $('tg-status').textContent = st.state === 'ready' && st.me ? 'Signed in as ' + st.me : (TG_TEXT[st.state] || st.state);
-  $('ca-telegram').textContent = st.state === 'ready' ? 'Signed in' : st.state === 'off' ? 'Off' : st.state === 'missing' || st.state === 'nokey' ? 'Not set up' : 'Not signed in';
-  $('tg-out').hidden = st.state !== 'ready';
-  $('tg-error').textContent = st.error || '';
-  const ask = TG_ASK[st.state]; $('tg-login').hidden = !ask;
-  if (ask && tgStep !== st.state) {
-    const input = $('tg-input'); input.value = ''; input.type = ask[1]; input.placeholder = ask[2]; input.autocomplete = ask[3]; input.setAttribute('aria-label', ask[0]);
-    if (document.activeElement?.closest?.('#chat-telegram')) input.focus();
-  }
-  if (ask) $('tg-label').textContent = st.hint || ask[0];
-  tgStep = ask ? st.state : '';
-}
-async function loadTg() { try { drawTg(await invoke('tg_state')); } catch (e) { $('tg-error').textContent = message(e); } }
-$('tg-login').onsubmit = async e => {
-  e.preventDefault();
-  const b = $('tg-next'); b.disabled = true; $('tg-error').textContent = '';
-  try { await invoke('tg_submit', { value: $('tg-input').value }); } catch (err) { $('tg-error').textContent = message(err); }
-  b.disabled = false; loadTg();
-};
-$('tg-out').onclick = async () => { $('tg-out').disabled = true; try { await invoke('tg_sign_out'); } catch (e) { $('tg-error').textContent = message(e); } $('tg-out').disabled = false; };
-if (native) window.__TAURI__.event.listen('tg-state', e => drawTg(e.payload));

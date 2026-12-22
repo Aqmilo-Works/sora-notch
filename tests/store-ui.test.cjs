@@ -1,5 +1,5 @@
-// The Microsoft Store edition (labs_state.store): Settings has no Meeting or Chat and no Beta frame (AI Agent stays),
-// search finds nothing of them, and the panel hides the chat history button. The full edition: settings-ui and ui tests.
+// The Microsoft Store edition (labs_state.store): the same features as the GitHub edition (Meeting and Chat included),
+// only without the update button (the Store updates it). The full edition: settings-ui and ui tests.
 const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../ui');
@@ -10,9 +10,9 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0];const f
   const browser=await chromium.launch({channel:process.env.PW_CHANNEL||'chrome',headless:true});
   const page=await browser.newPage({viewport:{width:900,height:700}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
-    const desk={shortcut:'Ctrl+Alt+Space',hide_maximized:false,game_mode:'off',edge_handle:true,notch_position:'center',notch_display:'primary',notch_size:100,feature_agents:false,feature_meeting:false,feature_local_ai:false,feature_whatsapp:false,feature_telegram:false,hide_chat_text:false,meeting_language:'auto',meeting_words:''};
+    const desk={shortcut:'Ctrl+Alt+Space',hide_maximized:false,game_mode:'off',edge_handle:true,notch_position:'center',notch_display:'primary',notch_size:100,feature_agents:false,feature_meeting:false,feature_local_ai:false,feature_whatsapp:false,hide_chat_text:false,meeting_language:'auto',meeting_words:''};
     window.__TAURI__={event:{listen:async()=>()=>{}},core:{invoke:async(name)=>{
-      if(name==='labs_state')return{agents:false,meeting:false,local_ai:false,whatsapp:false,telegram:false,store:true};
+      if(name==='labs_state')return{agents:false,meeting:false,local_ai:false,whatsapp:false,store:true};
       if(name==='desktop_preferences')return{preferences:desk,maximized:false,fullscreen:false};
       if(name==='app_version')return'2.0.0';if(name==='startup_enabled')return false;if(name==='notch_displays')return[];
       if(name==='check_update')return{configured:false,available:false,current:'2.0.0',latest:'',size:0};
@@ -21,13 +21,11 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0];const f
       return null}}};
   });
   await page.goto('http://127.0.0.1:18768/settings.html');await page.evaluate(()=>document.fonts.ready);
-  await page.waitForFunction(()=>!document.querySelector('.tab[data-section=chats]'),null,{timeout:3000});
-  assert.deepEqual((await page.locator('.tab').allTextContents()).map(t=>t.trim()),['General','Notch','AI Agent'],'Store tabs');
-  assert.equal(await page.locator('#advanced-label').count(),0,'no Beta label');
-  await page.locator('#filter').fill('whatsapp');
-  assert.equal(await page.locator('.tab:not(.hidden)').count(),0,'search finds no chat settings');
-  await page.locator('#filter').fill('');
+  await page.waitForFunction(()=>!document.getElementById('updates-group'),null,{timeout:3000});
+  assert.equal(await page.locator('.tab[data-section=meeting]').count(),1,'Meeting tab');
+  assert.equal(await page.locator('.tab[data-section=chats]').count(),1,'Chat tab');
   await page.goto('http://127.0.0.1:18768/index.html');
-  await page.waitForFunction(()=>document.getElementById('history-button')?.style.display==='none',null,{timeout:5000});
+  await page.waitForTimeout(1000);
+  assert.notEqual(await page.evaluate(()=>document.getElementById('history-button').style.display),'none','chat history button');
   assert.deepEqual(errors,[]);await browser.close();server.close();console.log('store-ui PASS');
 })().catch(e=>{console.error(e);process.exit(1)});

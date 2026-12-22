@@ -14,8 +14,9 @@ import {monthDays,alarmTimes,dueLabel,parseLrc,timerRemaining,dateKey,formatTime
 const $ = id => document.getElementById(id);
 const paths = {
  board:'<path d="M9 5H7.5A2.5 2.5 0 0 0 5 7.5v11A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5v-11A2.5 2.5 0 0 0 16.5 5H15"/><rect x="9" y="3" width="6" height="4" rx="1.5"/>',
-agents:'<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8ZM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8Z"/>',
+agents:'<path d="M12 3c.9 5.3 3.7 8.1 9 9-5.3.9-8.1 3.7-9 9-.9-5.3-3.7-8.1-9-9 5.3-.9 8.1-3.7 9-9Z"/>',
 meeting:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+prompter:'<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 8.5h8M12 8.5v7.5"/>',
  history:'<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2"/>',
  recap:'<path d="M3 12h4l2.5-6.5 5 13L17 12h4"/>',
  pin:'<path d="M9 4h6l-1 5 3 3H7l3-3ZM12 12v8"/>',
@@ -768,7 +769,7 @@ function springBack(){
  if(to&&currentTab==='send'){tab(to);$('notch').classList.add('dragging')}
 }
 function dragAt(x,y){
- const over=document.elementFromPoint(x,y),name=over?.closest('[data-tab]')?.dataset.tab,want=name==='send'||name==='shelf'?name:null;
+ const over=document.elementFromPoint(x,y),name=over?.closest('[data-tab]')?.dataset.tab,want=name==='send'||name==='shelf'||name==='prompter'?name:null;
  if(springFrom&&currentTab==='send'){
   if(over?.closest('#send,#contact-view,[data-tab=send]')){clearTimeout(backTimer);backTimer=0}
   else if(!backTimer)backTimer=setTimeout(springBack,350);
@@ -828,7 +829,7 @@ async function initPanel(){
  const q=new URLSearchParams(location.search),listen=window.__TAURI__.event.listen;
  document.documentElement.style.setProperty('--scale',q.get('scale')||'0.85');
  expanded=true;$('notch').classList.remove('compact');$('expanded').inert=false;$('face').tabIndex=-1;tab(q.get('tab')||'home');
- await listen('shelf-hover',e=>{if(e.payload){forgetSpring();tab('shelf')}else springBack();$('notch').classList.toggle('dragging',e.payload)});
+ await listen('shelf-hover',e=>{if(e.payload){forgetSpring();if(currentTab!=='prompter')tab('shelf')}else springBack();$('notch').classList.toggle('dragging',e.payload)});
  // Files received with LocalSend join the Tray without switching tabs.
  await listen('shelf-refresh',e=>{files=e.payload;renderFiles()});
  await listen('shelf-updated',e=>{dragOffered=false;forgetSpring();files=e.payload;tab('shelf');renderFiles();caught();$('notch').classList.remove('dragging');toast('Files added to the tray');armTrayHold()});
@@ -849,7 +850,7 @@ async function initPanel(){
  requestAnimationFrame(()=>requestAnimationFrame(()=>invoke('panel_ready').catch(()=>{})));
 }
 let features=null,labs=null;
-async function init(){if(native){features=initFeatures({invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,icon,toast,showError,notch:$('notch'),sendTo:async path=>{await sendView.add([path]);tab('send')}});try{labs=initLabs({shareDragged:(end,names)=>sharedDropped(end,names),invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,toast,showError})}catch(e){console.error(e)}invoke('take_open_tab').then(n=>n&&tab(n)).catch(()=>{})}homeWidgets=initHomeWidgets({icon,toast:m=>toast(m),onChange:()=>{homeCards?.refresh();renderSystem()}});renderAlarms();renderTodo();homeCards=initHomeCards({invoke:(...a)=>invoke(...a),native,settings,icon,tab,read,persist,has:id=>homeWidgets.has(id),visible:()=>currentTab==='home'&&(PANEL||expanded)&&!document.hidden,showError});homeCards.refresh();pruneDone();syncCalendarNotices();renderWeek();renderTimer();if(timer.end)syncWindowsFocus();tab('home');if(native&&PANEL){await initPanel();return}if(native){const listen=window.__TAURI__.event.listen;
+async function init(){if(native){features=initFeatures({invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,icon,toast,showError,notch:$('notch'),sendTo:async path=>{await sendView.add([path]);tab('send')}});try{labs=initLabs({shareDragged:(end,names)=>sharedDropped(end,names),invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,toast,showError});labs.entered(currentTab)}catch(e){console.error(e)}invoke('take_open_tab').then(n=>n&&tab(n)).catch(()=>{})}homeWidgets=initHomeWidgets({icon,toast:m=>toast(m),onChange:()=>{homeCards?.refresh();renderSystem()}});renderAlarms();renderTodo();homeCards=initHomeCards({invoke:(...a)=>invoke(...a),native,settings,icon,tab,read,persist,has:id=>homeWidgets.has(id),visible:()=>currentTab==='home'&&(PANEL||expanded)&&!document.hidden,showError});homeCards.refresh();pruneDone();syncCalendarNotices();renderWeek();renderTimer();if(timer.end)syncWindowsFocus();tab('home');if(native&&PANEL){await initPanel();return}if(native){const listen=window.__TAURI__.event.listen;
  await listen('edge-preference',e=>{edgePreferenceVersion++;setEdgePreference(e.payload===true)});
  const version=edgePreferenceVersion,prefs=await invoke('desktop_preferences').catch(()=>null);
  if(version===edgePreferenceVersion)setEdgePreference(prefs?.preferences?.edge_handle===true);
@@ -873,7 +874,7 @@ async function init(){if(native){features=initFeatures({invoke:(...a)=>invoke(..
   dragOffered=false;++dragHold;
  });
  await listen('shelf-hover',e=>{
-  if(e.payload){trayMenu.close();dragHold++;clearTimeout(trayHoldTimer);openTray()}
+  if(e.payload){trayMenu.close();dragHold++;clearTimeout(trayHoldTimer);if(currentTab!=='prompter')openTray()}
   $('notch').classList.toggle('dragging',e.payload||dragOffered);
  });
  // While a file is dragged over the open panel, resting on the Send or Tray tab switches where it will be dropped.
@@ -881,7 +882,7 @@ async function init(){if(native){features=initFeatures({invoke:(...a)=>invoke(..
  await listen('drag-position',e=>{
   if(!expanded)return;const [x,y]=e.payload,k=devicePixelRatio||1;
   const name=document.elementFromPoint(x/k,y/k)?.closest('[data-tab]')?.dataset.tab;
-  const want=name==='send'||name==='shelf'?name:null;
+  const want=name==='send'||name==='shelf'||name==='prompter'?name:null;
   if(want===dragTab)return;dragTab=want;clearTimeout(dragTabTimer);
   if(want&&want!==currentTab)dragTabTimer=setTimeout(()=>{if(dragTab===want){tab(want);$('notch').classList.add('dragging')}},220);
  });

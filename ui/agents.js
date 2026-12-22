@@ -262,7 +262,12 @@ export function createAi({invoke, notify, mark, onKind}) {
       rows.push(r);
     };
     const span = w => !w?.mins ? 'limit' : w.mins >= 10080 ? 'week' : w.mins >= 1440 ? Math.round(w.mins / 1440) + ' d' : Math.round(w.mins / 60) + ' h';
-    if (usage.claude) { add('Claude', usage.claude.five_hour, '5 h'); add('Claude', usage.claude.seven_day, 'week'); }
+    if (usage.claude?.signin) {
+      // Claude Code's login ran out (or never was): one flat button starts `claude auth login`.
+      const r = el('div', 'ai-limit ai-signin'), b = el('button', '', 'Sign in');
+      b.onclick = () => invoke('claude_login').catch(() => {});
+      r.append(el('span', '', 'Claude · signed out'), b); rows.push(r);
+    } else if (usage.claude) { add('Claude', usage.claude.five_hour, '5 h'); add('Claude', usage.claude.seven_day, 'week'); }
     if (usage.codex) { add('Codex', usage.codex.primary, span(usage.codex.primary)); add('Codex', usage.codex.secondary, span(usage.codex.secondary)); }
     // Antigravity: one row, its most used model (each model has its own pool, no 5 h / week windows).
     const agy = [...(usage.antigravity?.models || [])].sort((a, b) => b.used - a.used)[0];

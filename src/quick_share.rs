@@ -18,6 +18,7 @@ mod os;
 mod os;
 #[allow(unused_imports)]
 pub(crate) use os::*;
+pub(crate) mod receive;
 
 pub const SERVICE: &str = "_FC9F5ED42C8A._tcp.local.";
 const NEXT_PROTOCOL: &str = "AES_256_CBC-HMAC_SHA256";
@@ -62,7 +63,6 @@ impl<'a> Fields<'a> {
     }
     fn int(&self, field: u32) -> Option<u64> { self.0.iter().find_map(|(k, v)| match v { Val::Int(x) if *k == field => Some(*x), _ => None }) }
     fn bytes(&self, field: u32) -> Option<&'a [u8]> { self.0.iter().find_map(|(k, v)| match v { Val::Bytes(x) if *k == field => Some(*x), _ => None }) }
-    #[cfg(test)]
     fn all(&self, field: u32) -> Vec<Fields<'a>> { self.0.iter().filter_map(|(k, v)| match v { Val::Bytes(x) if *k == field => Fields::parse(x), _ => None }).collect() }
     fn msg(&self, field: u32) -> Option<Fields<'a>> { Fields::parse(self.bytes(field)?) }
 }
@@ -99,10 +99,16 @@ fn host_name(target: &str) -> Option<String> {
     Some(label.replace(['-', '_'], " ").chars().take(40).collect())
 }
 
+/// One thing the other side said, after the secure channel is up (see `Channel::next`).
+enum Next { Sharing(Vec<u8>), Chunk { id: u64, offset: u64, last: bool, body: Vec<u8> }, Gone, Other }
+
 /// Phones visible to everyone on this network, through Windows' own mDNS (the DNS Client service). Its replies pass the firewall
 /// on Public networks, where an app's own mDNS socket hears nothing back.
 pub fn discover(wait: Duration) -> AppResult<Vec<Found>> {
-    discover_with(wait, |_| {})
+    let mut found = discover_with(wait, |_| {})?;
+    // Not this PC: Sora announces itself to Quick Share too (receive.rs).
+    found.retain(|f| Some(f.endpoint.as_str()) != receive::our_endpoint());
+    Ok(found)
 }
 
 // ---------------------------------------------------------------- framing and keys
@@ -234,26 +240,40 @@ impl Channel {
         self.payload(header.clone(), 0, 0, &body)?;
         self.payload(header, 1, body.len() as u64, &[])
     }
-    /// The next complete sharing frame; keep-alives are answered on the way.
+    /// The next thing the other side said; keep-alives are answered on the way. A sharing frame counts once all of it came.
+    fn next(&mut self) -> AppResult<Next> {
+        let raw = self.recv()?;
+        let Some((kind, v1)) = v1_of(&raw) else { return Ok(Next::Other) };
+        match kind {
+            3 => {
+                let Some(t) = v1.msg(4) else { return Ok(Next::Other) };
+                // A control packet saying a payload failed or was cancelled.
+                if t.int(1) == Some(2) { return Ok(if matches!(t.msg(4).and_then(|c| c.int(1)), Some(1 | 2)) { Next::Gone } else { Next::Other }); }
+                let Some((h, c)) = t.msg(2).zip(t.msg(3)) else { return Ok(Next::Other) };
+                let (id, last, body) = (h.int(1).unwrap_or_default(), c.int(1).unwrap_or_default() & 1 == 1, c.bytes(3).unwrap_or_default());
+                match h.int(2) {
+                    Some(1) => {
+                        if !self.pending.contains_key(&id) && self.pending.len() >= 8 { return Err("Quick Share: too many unfinished messages.".into()); }
+                        let buf = self.pending.entry(id).or_default();
+                        buf.extend_from_slice(body);
+                        if buf.len() > 1 << 20 { return Err("Quick Share: the phone sent an oversized message.".into()); }
+                        if last { return Ok(Next::Sharing(self.pending.remove(&id).unwrap_or_default())); }
+                    }
+                    Some(2) => return Ok(Next::Chunk { id, offset: c.int(2).unwrap_or_default(), last, body: body.to_vec() }),
+                    _ => {}
+                }
+            }
+            // Answer a keep-alive (but never an answer: that would ping-pong forever).
+            5 if v1.msg(6).and_then(|k| k.int(1)) != Some(1) => self.send(&framed(Pb::new().int(1, 5).msg(6, Pb::new().int(1, 1))))?,
+            6 => return Ok(Next::Gone),
+            _ => {}
+        }
+        Ok(Next::Other)
+    }
+    /// The next complete sharing frame.
     fn recv_sharing(&mut self) -> AppResult<Vec<u8>> {
         loop {
-            let raw = self.recv()?;
-            let Some((kind, v1)) = v1_of(&raw) else { continue };
-            match kind {
-                3 => {
-                    let Some((h, c)) = v1.msg(4).and_then(|t| Some((t.msg(2)?, t.msg(3)?))) else { continue };
-                    if h.int(2) != Some(1) { continue; }
-                    let id = h.int(1).unwrap_or_default();
-                    let buf = self.pending.entry(id).or_default();
-                    buf.extend_from_slice(c.bytes(3).unwrap_or_default());
-                    if buf.len() > 1 << 20 { return Err("Quick Share: the phone sent an oversized message.".into()); }
-                    if c.int(1).unwrap_or_default() & 1 == 1 { return Ok(self.pending.remove(&id).unwrap_or_default()); }
-                }
-                // Answer a keep-alive (but never an answer: that would ping-pong forever).
-                5 if v1.msg(6).and_then(|k| k.int(1)) != Some(1) => self.send(&framed(Pb::new().int(1, 5).msg(6, Pb::new().int(1, 1))))?,
-                6 => return Err("The phone ended the transfer.".into()),
-                _ => {}
-            }
+            match self.next()? { Next::Sharing(frame) => return Ok(frame), Next::Gone => return Err("The phone ended the transfer.".into()), _ => {} }
         }
     }
 }

@@ -1,5 +1,5 @@
 {
   "identifier": "main-capability",
-  "windows": ["main", "panel", "settings", "notice-*"],
+  "windows": ["main", "panel", "settings", "notice-*", "prompter"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

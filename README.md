@@ -13,9 +13,9 @@ A little black notch with a face lives at the top of your screen. Click it and i
 ![Rust](https://img.shields.io/badge/Rust-Tauri%202-000000?logo=rust&logoColor=white)
 ![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
 
-<a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.0.0/SoraNotch-1.0.0-x64.msi"><img src="docs/download/windows.png" alt="Download for Windows (.msi)" height="44"></a>
+<a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.2.0/SoraNotch-1.2.0-x64.msi"><img src="docs/download/windows.png" alt="Download for Windows (.msi)" height="44"></a>
 <a href="https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" height="44"></a>
-<a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.0.0/SoraNotch-1.0.0-macOS.dmg"><img src="docs/download/macos.png" alt="Download for macOS (.dmg)" height="44"></a>
+<a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.2.0/SoraNotch-1.0.0-macOS.dmg"><img src="docs/download/macos.png" alt="Download for macOS (.dmg)" height="44"></a>
 
 <sub>Portable Windows .exe and source code: <a href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">all downloads</a></sub>
 
@@ -46,7 +46,7 @@ Chat and the meeting recorder are in this GitHub version on Windows, still in be
 
 <table>
 <tr>
-<td width="50%"><img src="docs/preview/history.png" alt="Chat: WhatsApp, Telegram and Discord in the notch"></td>
+<td width="50%"><img src="docs/preview/history.png" alt="Chat: WhatsApp and Discord in the notch"></td>
 <td width="50%"><img src="docs/preview/meeting.png" alt="Meeting: record a call"></td>
 </tr>
 </table>
@@ -57,8 +57,10 @@ Chat and the meeting recorder are in this GitHub version on Windows, still in be
 - **Home.** Widgets you choose: weather, a week calendar, to-dos, alarms, a focus timer, now playing, market prices, a live system monitor (CPU, GPU, memory, disk, network), screen time, a water reminder and prayer times.
 - **Music.** Now playing from any media app (Spotify, browsers, players), with controls and synced lyrics. Japanese, Korean and Chinese lyrics can switch to romanization.
 - **Tray.** Drag files onto the notch to keep them close, drag them out again when you need them. Right-click a file to convert it (images, video, audio, documents) or send it.
-- **Send.** Send files to your phone over Wi-Fi with LocalSend, with Quick Share on Android, or to an iPhone or Mac through a QR code and a 6-digit code, with no app needed. Nearby devices appear on a small radar. Phones and PCs with LocalSend can also send files to Sora: a notice under the notch asks first (Accept or Deny), and accepted files land in Downloads and the Tray. **Sora Contact** (off until you turn it on) sends files from one Sora to another over the internet: add a contact once with an invite code and a 6-digit match, then every transfer asks the receiver first. It is peer to peer and encrypted, and an interrupted transfer continues where it stopped.
+- **Send.** Send files to your phone over Wi-Fi with LocalSend, with Quick Share on Android, or to an iPhone or Mac through a QR code and a 6-digit code, with no app needed. Nearby devices appear on a small radar. Phones and PCs with LocalSend, and Android phones with Quick Share, can also send files to Sora: a notice under the notch asks first (Accept or Deny), and accepted files land in Downloads and the Tray. **Sora Contact** (off until you turn it on) sends files from one Sora to another over the internet: add a contact once with an invite code and a 6-digit match, then every transfer asks the receiver first. It is peer to peer and encrypted, and an interrupted transfer continues where it stopped.
 - **Board.** Everything you copy (text, links, images) on a row of cards. Pin it with Keep, preview links, read the text inside a picture (OCR), save or share an item.
+- **Teleprompter** (with the meeting recorder). Your script right under the camera, with cues, and import from Word or PDF. The window is hidden from screen sharing and recording.
+- **Sizes.** Set the notch, the panel and notifications separately.
 - **AI Agent.** See what Claude Code, Codex, Gemini CLI and Antigravity are doing, approve their actions from the notch, and watch your plan usage.
 - **Stays out of the way.** For full-screen apps and games Sora shrinks into a small capsule at the top edge. Rest the pointer on it to bring Sora back.
 - **Keyboard shortcut.** `Ctrl + Alt + Space` (`Cmd + Shift + Space` on a Mac) shows or hides Sora (change it in Settings).
@@ -66,7 +68,7 @@ Chat and the meeting recorder are in this GitHub version on Windows, still in be
 
 **Beta** *(GitHub version, Windows)*
 
-- **Chat in the notch.** Messages from chat apps such as WhatsApp, Telegram and Discord appear in the notch instead of a Windows pop-up, with a 30-day encrypted history. Link WhatsApp or Telegram to reply right from the notch.
+- **Chat in the notch.** Messages from chat apps such as WhatsApp and Discord appear in the notch instead of a Windows pop-up, with a 30-day encrypted history. Link WhatsApp to reply right from the notch.
 - **Meeting recorder.** Records a call (the app you choose, a single browser tab in Chrome or Edge, or all PC audio, optionally with your microphone) when you press Record, then transcribes it and writes a summary, on your PC or, if you choose and allow it, with a cloud service and your own key. Saved recordings are encrypted on your PC. Share makes a plain M4A or PDF copy, or a password-protected ZIP.
 
 ## Install
@@ -80,7 +82,7 @@ Every [release](../../releases/latest) has these files:
 | `SoraNotch-<version>-macOS.dmg` | **macOS 12 or later**, Apple silicon and Intel. Open it and drag Sora into Applications. The first time, open it from System Settings > Privacy & Security > Open Anyway. |
 | Source code | The code of that version. |
 
-**Microsoft Store:** [Sora Notch on the Microsoft Store](https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct) (the link opens the Store app). The Store version leaves out the meeting recorder and the chat apps, and updates through the Store.
+**Microsoft Store:** [Sora Notch on the Microsoft Store](https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct) (the link opens the Store app). The Store version has the same features and updates through the Store.
 
 **From source:** see [Build](#build) below.
 
@@ -88,7 +90,7 @@ Sora (the installer, the portable copy and the Mac app) looks for a new version 
 
 **Uninstall:** Windows Settings > Apps for the installer and the Store version; Settings > General > Uninstall Sora for the portable copy and on a Mac. Either way all of Sora's data goes too, so a new install starts fresh.
 
-Requirements: Windows 10 (version 1903) or Windows 11, x64, with the Microsoft WebView2 Runtime (included in Windows 11); or macOS 12 or later. New features are built and tested on Windows first: Sora Contact is not tested on a Mac yet, and the Mac app may lag behind the Windows version. The release files are not code-signed, so Windows SmartScreen or macOS Gatekeeper may ask you to confirm. The meeting recorder and the chat apps are in this GitHub version on Windows only; the Store version and the Mac app leave them out.
+Requirements: Windows 10 (version 1903) or Windows 11, x64, with the Microsoft WebView2 Runtime (included in Windows 11); or macOS 12 or later. New features are built and tested on Windows first: Sora Contact is not tested on a Mac yet, and the Mac app may lag behind the Windows version. The release files are not code-signed, so Windows SmartScreen or macOS Gatekeeper may ask you to confirm. The meeting recorder, teleprompter and chat apps are Windows only; the Mac app leaves them out.
 
 ## Using Sora
 
@@ -106,7 +108,7 @@ Settings include Start with Windows, Hide when maximized, Game Mode (Off, Auto f
 
 ## Privacy
 
-Sora has no analytics and no account system; the only Sora-run servers are static pages (send.soranotch.com, update.soranotch.com) that hold no user data. It goes online for these features, and only when you use them. The Microsoft Store edition has no chat or auto-update rows.
+Sora has no analytics and no account system; the only Sora-run servers are static pages (send.soranotch.com, update.soranotch.com) that hold no user data. It goes online for these features, and only when you use them. The Microsoft Store edition has no auto-update rows.
 
 | Feature | Service | What is sent |
 |-|-|-|
@@ -120,7 +122,7 @@ Sora has no analytics and no account system; the only Sora-run servers are stati
 | Sora Contact (off by default) | The public relay and discovery servers of [iroh](https://www.iroh.computer) | This computer's public key and network addresses, to help two Sora computers find each other. Files go directly between them and are never sent to these servers. |
 | Meeting recorder | GitHub, Hugging Face | Downloads of the transcript and summary models you choose to install. |
 | Cloud summaries (off by default) | The AI service you pick | The transcript of one meeting, only when you click Summarize. |
-| WhatsApp, Telegram (GitHub edition, only if you link them) | WhatsApp, Telegram | Your messages, as the official apps send them. WhatsApp is an unofficial connection. |
+| WhatsApp (Windows, only if you link it) | WhatsApp | Your messages, as the official app sends them. An unofficial connection. |
 | Claude usage (AI Agent on) | api.anthropic.com | A request with your own Claude Code login. |
 | Updates, chat helpers (not the Store edition) | update.soranotch.com, GitHub | A plain request for a newer version, then the download from this repository's release. |
 
@@ -140,7 +142,7 @@ Then run in PowerShell:
 ./build.ps1
 ```
 
-The app is written to `target/release/sora.exe`. The interface, fonts, city data and converter tools are bundled, so Node.js is not needed for a normal build. `build.ps1` remaps source paths so that your user name does not end up inside the program. If a `modules` folder with the WhatsApp and Telegram helpers is present it is packed into `Sora.exe`; without it those two chat apps are simply unavailable. `cargo build --release --locked --features store` makes the Store edition.
+The app is written to `target/release/sora.exe`. The interface, fonts, city data and converter tools are bundled, so Node.js is not needed for a normal build. `build.ps1` remaps source paths so that your user name does not end up inside the program. If a `modules` folder with the WhatsApp helper is present it is packed into `Sora.exe`; without it chat is simply unavailable. `cargo build --release --locked --features store` makes the Store edition.
 
 ### Tests
 
@@ -185,10 +187,10 @@ The Store edition is built from the `Sora-Public` copy of this code (`--features
 - Player, browser and chat app icons: [Simple Icons](https://simpleicons.org) (CC0), plus the apps' own icons for Meeting and music players. Trademarks belong to their owners. See `ui/logos/`.
 - Sora Contact: [iroh](https://github.com/n0-computer/iroh) (Apache-2.0 or MIT) for the peer-to-peer connection.
 - Meeting: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and the Whisper models (MIT), Silero VAD (MIT), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the Qwen3-ASR and Qwen3.5 models (Apache-2.0), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with pyannote segmentation (MIT) and 3D-Speaker (Apache-2.0). They are downloaded on request; the Vulkan build of ggml for Whisper inside Sora is built from the same MIT source.
-- Chat: [whatsmeow](https://github.com/tulir/whatsmeow) (MPL-2.0) and [TDLib](https://github.com/tdlib/td) (BSL-1.0), as separate helper programs packed into the GitHub build. The WhatsApp helper includes libsignal (GPL-3.0); its source is in `whatsapp/` and all license texts are in `THIRD-PARTY-NOTICES.md`.
+- Chat: [whatsmeow](https://github.com/tulir/whatsmeow) (MPL-2.0), as a separate helper program packed into Sora. It includes libsignal (GPL-3.0); its source is in `whatsapp/` and all license texts are in `THIRD-PARTY-NOTICES.md`.
 - Weather data by [Open-Meteo](https://open-meteo.com). Lyrics by [LRCLIB](https://lrclib.net) and other lyric providers.
 
-Sora is not affiliated with Microsoft, Google, Spotify, WhatsApp, Telegram, Anthropic, OpenAI or any music, lyrics or chat service. WhatsApp support uses an unofficial connection, and WhatsApp may limit accounts that use one. Quick Share support is an independent, interoperable implementation and may stop working if Google changes the protocol.
+Sora is not affiliated with Microsoft, Google, Spotify, WhatsApp, Anthropic, OpenAI or any music, lyrics or chat service. WhatsApp support uses an unofficial connection, and WhatsApp may limit accounts that use one. Quick Share support is an independent, interoperable implementation and may stop working if Google changes the protocol.
 
 ## License
 

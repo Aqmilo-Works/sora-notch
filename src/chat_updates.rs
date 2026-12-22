@@ -1,15 +1,13 @@
 //! Chat helper updates without a new Sora.exe, and what the newest Sora is (update.rs). Sora's private update repository
 //! publishes a signed manifest at `BASE` (update.soranotch.com, everything else there answers 404): the newest WhatsApp
-//! helper (whatsmeow inside), its rollout share, an emergency pause for WhatsApp, Telegram's key pack, and the newest
-//! Sora release's files. Sora asks once a day (and when Telegram
-//! refuses its key), with no id of any kind: a plain GET of a static file.
+//! helper (whatsmeow inside), its rollout share, an emergency pause for WhatsApp, and the newest
+//! Sora release's files. Sora asks once a day, with no id of any kind: a plain GET of a static file.
 //! Trust: the manifest must carry an Ed25519 signature by the main key, or by the offline backup key (which can also
 //! revoke the main key); its serial only goes up (no replay of an old helper); a helper is used only if its SHA-256 and
 //! size match the manifest. A downloaded helper that fails three runs in a row is dropped for the built-in one.
 #![cfg_attr(not(win), allow(dead_code))]
 use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Mutex}, thread, time::Duration};
 use tauri::AppHandle;
 
@@ -30,7 +28,7 @@ pub struct AppFile { pub file: String, pub sha256: String, pub size: u64 }
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct App { pub version: String, pub files: std::collections::HashMap<String, AppFile> }
 #[derive(Deserialize, Debug)]
-pub struct Manifest { pub n: u64, #[serde(default)] pub wa: Option<Wa>, #[serde(default)] pub wa_pause: bool, #[serde(default)] pub tg: Option<Value>, #[serde(default)] pub revoke_main: bool, #[serde(default)] pub app: Option<App> }
+pub struct Manifest { pub n: u64, #[serde(default)] pub wa: Option<Wa>, #[serde(default)] pub wa_pause: bool, #[serde(default)] pub revoke_main: bool, #[serde(default)] pub app: Option<App> }
 #[derive(Deserialize)]
 struct Envelope { body: String, key: String, sig: String }
 
@@ -112,7 +110,6 @@ fn run_check(app: &AppHandle, url: &str) {
     let Some((mut s, want)) = apply(s, &m, &key) else { return };
     let was_paused = load().paused;
     save(&s);
-    if let Some(pack) = &m.tg { crate::telegram::offer_pack(app, &pack.to_string()); }
     if let Some(w) = want {
         let url = format!("{}{}", url.rsplit_once('/').map_or("", |(base, _)| base), format!("/{}", w.file));
         if let Some(bytes) = tauri::async_runtime::block_on(download(&url, MAX_HELPER)) {
@@ -156,7 +153,7 @@ pub fn helper_failed() {
     if let Some((v, _)) = s.active.take() { if !s.bad.contains(&v) { s.bad.push(v); } save(&s); }
 }
 
-/// Once a day while WhatsApp or Telegram is on (a file time, so a Sora that never runs a whole day still checks);
+/// Once a day while WhatsApp is on (a file time, so a Sora that never runs a whole day still checks);
 /// woken hourly, the first look 1 to 30 minutes after start so PCs do not all ask at once.
 pub fn start(app: &AppHandle) {
     // The manifest ships Windows helpers only (sora-wa-<version>.exe).
@@ -168,7 +165,7 @@ pub fn start(app: &AppHandle) {
         thread::sleep(Duration::from_secs(60 + (b[0] as u64 % 30) * 60));
         loop {
             let p = crate::desktop::preferences(&app);
-            if (p.feature_whatsapp || p.feature_telegram) && now().saturating_sub(load().checked) >= 24 * 3600 { check(&app); }
+            if p.feature_whatsapp && now().saturating_sub(load().checked) >= 24 * 3600 { check(&app); }
             thread::sleep(Duration::from_secs(3600));
         }
     });
@@ -181,7 +178,7 @@ mod tests {
     use ring::signature::{Ed25519KeyPair, KeyPair};
 
     fn wa(version: &str, rollout: u32) -> Wa { Wa { version: version.into(), file: format!("sora-wa-{version}.exe"), sha256: "a".repeat(64), size: 100, rollout } }
-    fn manifest(n: u64, w: Option<Wa>) -> Manifest { Manifest { n, wa: w, wa_pause: false, tg: None, revoke_main: false, app: None } }
+    fn manifest(n: u64, w: Option<Wa>) -> Manifest { Manifest { n, wa: w, wa_pause: false, revoke_main: false, app: None } }
     fn newer() -> String { format!("{}", WA_BUILT_IN.parse::<u64>().unwrap_or(0) + 1) }
 
     #[test]
@@ -207,7 +204,7 @@ mod tests {
         let text = std::fs::read_to_string(std::env::var("SORA_MANIFEST").unwrap()).unwrap();
         let (m, key) = verify(&text, false).expect("signature");
         assert_eq!(key, "main");
-        assert!(m.n >= 1 && m.wa.is_some() && m.tg.is_some());
+        assert!(m.n >= 1 && m.wa.is_some());
         assert!(verify(&text, true).is_none(), "a revoked main key is not trusted");
         let bent = text.replacen("\\\"n\\\":", "\\\"n\\\": ", 1);
         assert!(verify(&bent, false).is_none(), "a changed body");

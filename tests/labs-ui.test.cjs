@@ -100,6 +100,11 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
   await page.click('#meeting button:has-text("Cancel")');await page.waitForTimeout(300);
   assert.ok(await page.evaluate(()=>window.__calls.some(c=>c[0]==='meeting_tab_cancel')));
   assert.ok(!(await page.evaluate(()=>window.__calls.some(c=>c[0]==='meeting_start'))),'one tab never widens to the whole browser');
+  await page.click('#meeting [aria-label="More"]');await page.click('text=Record all PC audio');await page.waitForTimeout(500);
+  assert.match(await page.locator('#meeting .lb-call.pc').textContent(),/Records everything this PC playsMusicVideosAlertsetc\./);
+  assert.ok(await page.locator('#meeting .lb-call.pc').evaluate(c=>c.scrollHeight<=c.clientHeight),'the card fits');
+  await page.screenshot({path:path.join(artifacts,'labs-meeting-pc.png')});
+  await page.click('#meeting button:has-text("Cancel")');
   await page.click('.lb-chip:has-text("Zoom")');await page.click('#meeting .lb-rec');await page.waitForTimeout(600);
   assert.ok(!(await page.evaluate(()=>window.__calls.some(c=>c[0]==='meeting_start'))),'the first press never records');
   await page.click('#meeting .lb-rec');await page.waitForTimeout(300);
@@ -118,6 +123,13 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
   assert.deepEqual(await page.locator('.lb-sec-head > span:not(.lb-glyph):not(.lb-count)').allTextContents(),['Decisions','To do','Topics'],'one section per kind of point, in one column');
   assert.equal(await page.locator('#meeting .lb-enc').textContent(),'Encrypted');
   await page.screenshot({path:path.join(artifacts,'labs-meeting-detail.png')});
+  // Play: the button becomes Pause, a bar shows the position, and Play carries on from there.
+  await page.click('#meeting [aria-label="Play"]');await page.waitForSelector('#meeting [aria-label="Pause"]');await page.waitForTimeout(900);
+  assert.equal(await page.locator('#meeting .lb-prog').isVisible(),true,'a progress bar while playing');
+  assert.ok(await page.locator('#meeting .lb-track i').evaluate(i=>parseFloat(i.style.width)>0),'the bar moves');
+  await page.screenshot({path:path.join(artifacts,'labs-meeting-player.png')});
+  await page.click('#meeting [aria-label="Pause"]');await page.waitForSelector('#meeting [aria-label="Play"]');
+  {const at=Number(await page.locator('#meeting .lb-track').getAttribute('aria-valuenow'));await page.locator('#meeting .lb-track').click();const mid=Number(await page.locator('#meeting .lb-track').getAttribute('aria-valuenow'));assert.ok(mid>at,'a click on the bar seeks');await page.click('#meeting [aria-label="Play"]');await page.waitForTimeout(300);assert.ok(Number(await page.locator('#meeting .lb-track').getAttribute('aria-valuenow'))>=mid,'Play carries on, not from the start');}
   // Share: a plain copy, or one ZIP with a password of 8 characters or more.
   await page.click('#meeting button:has-text("Share")');await page.waitForTimeout(150);
   assert.deepEqual(await page.locator('.lb-kind').evaluateAll(b=>b.map(x=>x.getAttribute('aria-checked'))),['true','true','false'],'sound and summary picked first');
@@ -169,7 +181,7 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
   assert.equal(await page.locator('.lb-turn').count(),4,'the lines are grouped by turn');
   await page.screenshot({path:path.join(artifacts,'labs-meeting-speakers.png')});
   // A line's time plays the recording from there; the lit line follows the sound; a second click pauses.
-  await page.click('.lb-seg[data-id="seg-2"] .lb-ts');await page.waitForTimeout(600);
+  await page.evaluate(()=>{window.__calls=window.__calls.filter(c=>c[0]!=='meeting_audio')});await page.click('.lb-seg[data-id="seg-2"] .lb-ts');await page.waitForTimeout(600);
   assert.deepEqual(await page.locator('.lb-seg.playing').evaluateAll(r=>r.map(x=>x.dataset.id)),['seg-2'],'the line being heard is lit');
   await page.screenshot({path:path.join(artifacts,'labs-meeting-playing.png')});
   assert.deepEqual(await page.evaluate(()=>window.__calls.filter(c=>c[0]==='meeting_audio').map(c=>c[1].mic)).then(m=>m.sort()),[false,true],'both tracks asked for once');
@@ -202,6 +214,10 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
   assert.equal(await classic('#meeting'),0);
 
   assert.deepEqual(errors,[],'no page errors');
+  // A panel that opens straight on Meeting reads the live level too; your mic alone moves the wave.
+  await page.goto('http://127.0.0.1:18779/index.html?panel=1&scale=1&tab=meeting');await page.evaluate(()=>{window.__rec={state:'recording',meta:{provider:'Zoom'},seconds:1,level:0,mic_level:0.5,warning:''};window.__emit('meeting-state',window.__rec)});
+  await page.evaluate(()=>{const t=window.__TAURI__.core,old=t.invoke;t.invoke=async(n,a)=>n==='meeting_state'?{...window.__rec,level:0}:old(n,a)});await page.waitForTimeout(900);
+  assert.ok(await page.locator('#meeting .lb-wave i').last().evaluate(i=>parseFloat(i.style.height)>50),'the wave follows the mic after opening on Meeting');
   console.log('labs-ui PASS');
   await browser.close();server.close();
 })().catch(e=>{console.error(e);process.exit(1)});

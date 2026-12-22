@@ -68,3 +68,6 @@ mod tests {
         assert_eq!(super::txt_n(" n=BBBBQUJD"), Some("BBBBQUJD".into()));
     }
 }
+
+// shortcut: receiving is Windows only for now; macOS needs its own announcement (Bonjour) before it can be found.
+pub(super) fn advertise(_endpoint: &str, _name: &str, _port: u16, _rng: &SystemRandom) -> bool { false }

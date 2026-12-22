@@ -272,10 +272,9 @@ pub fn start(app: &AppHandle) {
                 let mut lines = lines;
                 // A browser's toast names the site in its last line: that becomes the label, not part of the message.
                 let site = (is_browser(&name) && lines.len() > 1 && lines.last().map_or(false, |l| site_line(l))).then(|| lines.pop()).flatten();
-                // WhatsApp linked in Sora (whatsapp.rs) and Telegram signed in (telegram.rs) bring the same messages
-                // themselves, ready to answer: not twice.
+                // WhatsApp linked in Sora (whatsapp.rs) brings the same messages itself, ready to answer: not twice.
                 let from = |app: &str| name.to_lowercase().contains(app) || site.as_deref().is_some_and(|s| s.contains(app));
-                if (crate::whatsapp::linked() && from("whatsapp")) || (crate::telegram::ready() && from("telegram")) { continue; }
+                if crate::whatsapp::linked() && from("whatsapp") { continue; }
 
                 let mut it = lines.into_iter();
                 let title = it.next().unwrap_or_else(|| name.clone());

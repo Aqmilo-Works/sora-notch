@@ -25,8 +25,9 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
       {id:1,cat:'social',app:'WhatsApp',title:'Alex',detail:'halo, jadi ketemu jam berapa?',at:now-120,aumid:'WA!App',reply:'wa:628111@s.whatsapp.net'},
       {id:5,cat:'social',app:'WhatsApp',title:'Alex',detail:'besok kita lanjut ya, bawa laptop',at:now-400},
       {id:6,cat:'social',app:'WhatsApp',title:'Alex',detail:'oke siap',at:now-700},
+      {id:8,cat:'social',app:'WhatsApp',title:'Sari',detail:'oke sampai jumpa',at:now-200,reply:'wa:629999@s.whatsapp.net'},
       {id:2,cat:'social',app:'Discord',title:'#general',detail:'Hey team just wanted to let you know that the new version of app has officially gone live',at:now-3000},
-      {id:7,cat:'social',app:'Telegram',title:'Budi',detail:'udah sampe?',at:now-5000,reply:'tg:777'},
+      {id:7,cat:'social',app:'Telegram',title:'Budi',detail:'udah sampe?',at:now-5000},
       {id:3,cat:'ai',app:'Claude',title:'Revisi UI notifikasi floating',detail:'water reminder on by default; prayer alarms added',at:now-500},
       {id:4,cat:'ai',app:'ChatGPT',title:'Code review',detail:'Here is the summary of the changes.',at:now-7000}];
     window.__TAURI__={event:{listen:async(n,f)=>{L[n]=f;return()=>{}}},core:{invoke:async(name,a)=>{
@@ -38,7 +39,6 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
       if(name==='board_ocr'){const L=(y,h,ws)=>{let x=560;return{text:ws.join(' '),words:ws.map(t=>{const w={text:t,x,y,w:t.length*48,h};x+=t.length*48+36;return w})}};return[L(300,110,['Invoice','4471']),L(470,110,['Total','Rp','250.000']),L(640,90,['Thank','you'])]}
       if(name==='history_list')return{enabled:true,items:hist};
       if(name==='wa_send'){if(a.text==='lambat')return new Promise((_,no)=>{window.__failSlow=()=>no('Slow send failed.')});if(a.text==='gagal')throw 'WhatsApp is not connected.';return null}
-      if(name==='tg_send')return null;
       if(name==='chat_take_reply'){const p=window.__pending;window.__pending=null;return p||null}
       if(name==='board_app_icon'&&window.__iconFails>0){window.__iconFails--;throw 'not yet'}
       if(name==='app_icon'||name==='board_app_icon')return png;
@@ -68,7 +68,7 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
   await page.locator('.bd-card.image').first().click();await page.waitForTimeout(300);
   assert.equal(await size(),before,'cards keep their size and place while the preview is open');
   assert.equal(await page.locator('.bd-card.image .bd-kind').textContent(),'Google Chrome','the card names where it came from');
-  assert.equal(await page.locator('.bd-card.image.sel').evaluate(e=>getComputedStyle(e,'::after').boxShadow),'rgb(79, 157, 255) 0px 0px 0px 2px inset','a picked screenshot gets a blue border');
+  assert.equal(await page.locator('.bd-card.image.sel').evaluate(e=>getComputedStyle(e).outline),'2px solid rgb(79, 157, 255)','a picked screenshot gets a blue border');
   await page.screenshot({path:path.join(artifacts,'features-board-image-sel.png')});
   assert.ok(await page.evaluate(()=>{const c=[...document.querySelectorAll('.pv-head>.pv-chip')].pop().getBoundingClientRect(),t=document.querySelector('.pv-tools').getBoundingClientRect();return c.right<=t.left+0.5&&t.height<34}),'the preview head shortens its chips, not its buttons');
   await page.locator('.bd-card.image').click();await page.waitForTimeout(300);
@@ -164,7 +164,7 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
 
   // ---- Chat history
   await page.click('#history-button');await page.waitForSelector('#history.active');await page.waitForTimeout(400);
-  assert.equal(await page.locator('.hs-g').count(),3,'social side first');
+  assert.equal(await page.locator('.hs-g').count(),4,'social side first');
   assert.deepEqual(await page.locator('#hs-apps .fx-chip').allTextContents(),['All','WhatsApp','Discord','Telegram']);
   await page.screenshot({path:path.join(artifacts,'features-history.png')});
   await page.click('#hs-cat .fx-seg:nth-child(2)');
@@ -174,7 +174,7 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
   await page.screenshot({path:path.join(artifacts,'features-history-ai.png')});
   // Reply to a linked WhatsApp chat: only its newest card has Reply; Enter sends to that chat; an error stays in the box.
   await page.fill('#hs-search','');await page.click('#hs-cat .fx-seg:nth-child(1)');
-  assert.equal(await page.locator('.hs-replyto').count(),2,'Reply on the WhatsApp and Telegram cards, not on Discord');
+  assert.equal(await page.locator('.hs-replyto').count(),2,'Reply on the WhatsApp cards, not on Discord or Telegram');
   await page.locator('.hs-replyto').first().click();await page.waitForSelector('.hs-reply input:focus');
   assert.equal(await page.locator('.hs-send').isDisabled(),true,'empty: no send');
   await page.keyboard.type('gagal');await page.keyboard.press('Enter');await page.waitForSelector('.hs-reply-err');
@@ -190,15 +190,11 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
   // A send that fails after another chat's box was opened stays with its own chat.
   await page.evaluate(()=>{window.__pending='wa:628111@s.whatsapp.net';window.__emit('chat-reply','x')});await page.waitForSelector('.hs-reply input:focus');
   await page.keyboard.type('lambat');await page.keyboard.press('Enter');await page.waitForFunction(()=>window.__failSlow);
-  await page.evaluate(()=>{window.__pending='tg:777';window.__emit('chat-reply','x')});await page.waitForFunction(()=>document.querySelector('.hs-reply input')?.value==='');
+  await page.evaluate(()=>{window.__pending='wa:629999@s.whatsapp.net';window.__emit('chat-reply','x')});await page.waitForFunction(()=>document.querySelector('.hs-reply input')?.value==='');
   await page.evaluate(()=>window.__failSlow());await page.waitForFunction(()=>!document.querySelector('.hs-reply input')?.disabled);
   assert.equal(await page.locator('.hs-reply-err').count(),0,'the other chat does not get the error');
   assert.equal(await page.locator('.hs-reply').count(),1,'the other chat box stays open');
   await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.hs-reply'));
-  // A Telegram chat answers through tg_send, opened the way a click on its notice opens it.
-  await page.evaluate(()=>{window.__pending='tg:777';window.__emit('chat-reply','tg:777')});await page.waitForSelector('.hs-reply input:focus');
-  await page.keyboard.type('udah');await page.keyboard.press('Enter');await page.waitForFunction(()=>!document.querySelector('.hs-reply'));
-  assert.deepEqual(await page.evaluate(()=>window.__calls.filter(c=>c[0]==='tg_send').map(c=>c[1]).at(-1)),{chat:'777',text:'udah'});
   assert.equal(await classic('#history'),0);
   // A clicked AI app card opens the AI side; a social card the Social side.
   await page.evaluate(()=>{window.__pending='cat:ai';window.__emit('chat-reply','cat:ai')});await page.waitForSelector('#hs-cat .fx-seg:nth-child(2).on');

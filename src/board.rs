@@ -156,7 +156,7 @@ pub struct OcrWord { text: String, x: f32, y: f32, w: f32, h: f32 }
 #[derive(Serialize)]
 pub struct OcrLine { text: String, words: Vec<OcrWord> }
 /// The text in a picture, line by line (for the search and the board file).
-fn ocr(img: &image::DynamicImage) -> Option<String> {
+pub(crate) fn ocr(img: &image::DynamicImage) -> Option<String> {
     let text = ocr_lines(img)?.into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
     Some(text.trim().chars().take(MAX_TEXT).collect())
 }

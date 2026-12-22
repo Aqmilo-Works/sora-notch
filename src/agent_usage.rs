@@ -191,6 +191,26 @@ fn codex_read() -> Option<Value> {
     Some(json!({ "primary": l.get("primary").and_then(window), "secondary": l.get("secondary").and_then(window), "plan": l.get("planType"), "reached": l.get("rateLimitReachedType") }))
 }
 
+/// The tab's "Sign in" button: `claude auth login` in its own console (it opens the browser; the console shows the
+/// link when no browser opens). When it ends the usage cache is dropped and the tab is told to ask again.
+#[tauri::command]
+pub fn claude_login(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Emitter;
+    let exe = claude_exe().ok_or("Claude Code is not installed.")?;
+    let mut cmd = if exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")) { let mut c = Command::new("cmd"); c.arg("/C").arg(&exe); c } else { Command::new(&exe) };
+    cmd.args(["auth", "login"]);
+    #[cfg(win)]
+    { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0000_0010); }
+    let mut child = cmd.spawn().map_err(|e| format!("Could not start Claude Code: {e}"))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        if let Ok(mut c) = CLAUDE_API.lock() { *c = None; }
+        // The tab listens for this and asks again, so the numbers replace "signed out" at once.
+        let _ = app.emit("agents-usage", ());
+    });
+    Ok(())
+}
+
 /// Claude's and Codex's plan limits for the tab; Codex is asked at most once a minute.
 #[tauri::command]
 pub async fn agent_usage(app: tauri::AppHandle) -> Value {
@@ -201,7 +221,9 @@ pub async fn agent_usage(app: tauri::AppHandle) -> Value {
     let api = match cached { Some(v) => v, None => {
         let fresh = claude_read().await;
         if fresh.is_some() { claude_good(fresh.clone()); }
-        let v = fresh.or_else(|| claude_good(None));
+        // No usable login (even after the renew) while Claude Code is installed: the tab offers to sign in, and old
+        // numbers do not hide that. A busy endpoint with a good token keeps the old numbers instead.
+        let v = fresh.or_else(|| if claude_exe().is_some() && claude_token().is_none() { Some(json!({ "signin": true })) } else { claude_good(None) });
         if let Ok(mut c) = CLAUDE_API.lock() { *c = Some((v.clone(), Instant::now())); }
         v
     } };

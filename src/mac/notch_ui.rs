@@ -635,6 +635,8 @@ pub fn notch_geometry() -> Option<(i32, i32)> {
     let s = shape_of(&g);
     Some(((s.0 * g.scale).round() as i32, (s.2 * g.scale).round() as i32))
 }
+/// Windows only: there the teleprompter keeps the closed notch's place while the notch is hidden.
+pub fn bump_geometry() -> Option<(i32, i32)> { None }
 /// The displays for Settings → Notch → Display. shortcut: the notch always uses the main display on macOS.
 pub fn monitors() -> Vec<(String, String, bool)> {
     let Some(mtm) = MainThreadMarker::new() else { return vec![("primary".into(), "Main display".into(), true)] };
@@ -708,6 +710,7 @@ pub fn panel_view(name: String) {
 fn view_tall(name: &str) -> Option<f64> {
     match name {
         "history" | "meeting-detail" => Some(TALL),
+        "prompter" => Some(96.0),
         "agents-question" | "board-preview" | "send-sheet" => None,
         n if n.ends_with("-editor") => Some(TALL),
         _ => Some(0.0),

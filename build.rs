@@ -1,8 +1,6 @@
-use std::{env, fs, path::{Path, PathBuf}};
+use std::{env, fs, path::Path};
 
 /// Packs the chat helpers found in `modules/` into Sora.exe (see `whatsapp::module`); none found = nothing packed.
-/// The Telegram app key goes in only as the sealed key pack (modules/tg-key.json, or the file SORA_TG_KEY_FILE names),
-/// which only sora-tg.exe can open (telegram/key.go). Sora.exe never holds the key in plain text.
 fn main() {
     // `win`: the Windows side (src/win/) is built; otherwise the macOS side (src/mac/). Check macOS from Windows with
     // tools/mac-check/mac-check.sh.
@@ -11,15 +9,14 @@ fn main() {
     if win { println!("cargo:rustc-cfg=win"); }
 
     let dir = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("modules");
-    // An edition with modules\ ships Chats: a half-filled folder once built a Sora.exe without Telegram, silently.
+    // An edition with modules\ ships Chats: a half-filled folder once built a Sora.exe without WhatsApp, silently.
     if win && dir.is_dir() {
-        let mut need = vec!["sora-wa.exe", "sora-tg.exe", "tdjson.dll"];
-        if env::var_os("SORA_TG_KEY_FILE").is_none() { need.push("tg-key.json"); }
+        let mut need = vec!["sora-wa.exe"];
         need.retain(|name| !dir.join(name).is_file());
-        assert!(need.is_empty(), "modules\\ is missing {need:?}: Chats would be broken in this build (HANDOFF.md, Chats). sora-wa.exe comes from whatsapp\\, sora-tg.exe from telegram\\build.ps1.");
+        assert!(need.is_empty(), "modules\\ is missing {need:?}: Chats would be broken in this build (HANDOFF.md, Chats). sora-wa.exe comes from whatsapp\\.");
     }
     let mut list = String::from("pub static EMBEDDED: &[(&str, &[u8])] = &[\n");
-    for name in ["sora-wa.exe", "sora-tg.exe", "tdjson.dll"] {
+    for name in ["sora-wa.exe"] {
         let p = dir.join(name);
         println!("cargo:rerun-if-changed={}", p.display());
         // Windows programs: only a Windows build carries them.
@@ -35,13 +32,6 @@ fn main() {
     // Without it any published helper would count as newer and replace the built-in one.
     assert!(!(win && dir.is_dir() && wa.bytes().all(|b| b == b'0')), "whatsapp\\go.mod is missing: the built-in WhatsApp helper's version is unknown.");
     println!("cargo:rustc-env=SORA_WA_VERSION={wa}");
-
-    // A path, not the key: Cargo keeps tracked env values in plain text under target\.fingerprint.
-    println!("cargo:rerun-if-env-changed=SORA_TG_KEY_FILE");
-    let pack_file = env::var_os("SORA_TG_KEY_FILE").map(PathBuf::from).unwrap_or_else(|| dir.join("tg-key.json"));
-    println!("cargo:rerun-if-changed={}", pack_file.display());
-    let pack = fs::read_to_string(&pack_file).unwrap_or_default();
-    list += &format!("pub static TG_PACK: &str = {:?};\n", pack.trim());
 
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("embedded.rs"), list).unwrap();
     tauri_build::build()

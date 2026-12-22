@@ -1,6 +1,5 @@
 //! Drawing helpers shared by the native notch (notch_ui.rs): springs and easing, colours and transforms, SVG paths,
 //! the bundled Poppins font, and decoded pictures (avatars, album art).
-use std::sync::atomic::Ordering;
 use windows::{core::Interface, Foundation::Numerics::Matrix3x2,
     Win32::{Foundation::E_FAIL, Graphics::{Direct2D::{Common::*, *}, DirectWrite::*, Imaging::*}, System::Com::*, UI::Shell::SHCreateMemStream}};
 
@@ -119,7 +118,6 @@ pub(crate) fn mul(a: Matrix3x2, b: Matrix3x2) -> Matrix3x2 {
     mat(a.M11 * b.M11 + a.M12 * b.M21, a.M11 * b.M12 + a.M12 * b.M22, a.M21 * b.M11 + a.M22 * b.M21, a.M21 * b.M12 + a.M22 * b.M22, a.M31 * b.M11 + a.M32 * b.M21 + b.M31, a.M31 * b.M12 + a.M32 * b.M22 + b.M32)
 }
 pub(crate) fn translate(x: f32, y: f32) -> Matrix3x2 { mat(1.0, 0.0, 0.0, 1.0, x, y) }
-pub(crate) fn rotate(deg: f32) -> Matrix3x2 { let (s, c) = deg.to_radians().sin_cos(); mat(c, s, -s, c, 0.0, 0.0) }
 pub(crate) fn scale(x: f32, y: f32) -> Matrix3x2 { mat(x, 0.0, 0.0, y, 0.0, 0.0) }
 
 // ---------------------------------------------------------------- fonts
@@ -168,12 +166,4 @@ unsafe fn build_geometry(d2d: &ID2D1Factory, segs: &[Seg], filled: bool) -> Opti
     if open { sink.EndFigure(end); }
     sink.Close().ok()?;
     Some(g)
-}
-pub(crate) fn rand() -> f32 {
-    use std::sync::atomic::AtomicU64;
-    static SEED: AtomicU64 = AtomicU64::new(0x9e3779b97f4a7c15);
-    let mut x = SEED.load(Ordering::Relaxed) ^ (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().subsec_nanos() as u64);
-    x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-    SEED.store(x, Ordering::Relaxed);
-    (x >> 40) as f32 / (1u64 << 24) as f32
 }

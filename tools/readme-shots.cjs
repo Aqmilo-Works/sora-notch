@@ -57,7 +57,7 @@ const MARKS = ['WhatsApp', 'Telegram', 'Discord'].map(n => { const m = marksRs.m
       if (name === 'desktop_preferences') return { preferences: { shortcut: 'Ctrl+Alt+Space', hide_maximized: false, game_mode: 'off', edge_handle: true, notch_position: 'center', notch_display: 'primary', notch_size: 100, feature_agents: true, feature_meeting: true }, shortcut_active: true };
       if (name === 'weather') return { current: { temperature_2m: 28.4, apparent_temperature: 31.2, relative_humidity_2m: 68, weather_code: 2, is_day: 1 } };
       if (name === 'monitors') return ['Display 1'];
-      if (name === 'labs_state') return { agents: true, meeting: !store, local_ai: !store, whatsapp: false, telegram: false, store };
+      if (name === 'labs_state') return { agents: true, meeting: !store, local_ai: !store, whatsapp: false, store };
       if (name === 'app_version') return '1.0.0';
       if (name === 'media_status') return { title: 'Golden Hour', artist: 'Aurora Lane', album: 'Night Drive', source: 'Spotify.exe', playing: true, position: 62, duration: 214, can_play: true, can_seek: true, can_next: true, can_previous: true };
       if (name === 'online_lyrics') return { syncedLyrics: '[00:00]City lights are fading slow\n[00:30]Hold on to the golden hour\n[01:00]Every road leads back to you\n[01:05]Stay awhile and watch it glow\n[01:12]We never have to let it go' };
@@ -83,7 +83,7 @@ const MARKS = ['WhatsApp', 'Telegram', 'Discord'].map(n => { const m = marksRs.m
       if (name === 'history_list') return { enabled: true, items: [
         { id: 1, cat: 'social', app: 'WhatsApp', title: 'Nadia', detail: 'Are we still on for lunch at 12?', at: sec - 90, reply: 'wa:1@s.whatsapp.net' },
         { id: 2, cat: 'social', app: 'WhatsApp', title: 'Nadia', detail: 'I can book the table', at: sec - 60 },
-        { id: 3, cat: 'social', app: 'Telegram', title: 'Design team', detail: 'Sam: the new mockups are in the folder', at: sec - 900, reply: 'tg:2' },
+        { id: 3, cat: 'social', app: 'Telegram', title: 'Design team', detail: 'Sam: the new mockups are in the folder', at: sec - 900 },
         { id: 4, cat: 'social', app: 'Discord', title: '#release', detail: 'Version 1.0 is out, thanks everyone!', at: sec - 3600 }] };
       return null;
     } } };

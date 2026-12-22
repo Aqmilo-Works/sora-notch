@@ -9,11 +9,14 @@ export function bytes(n){
 // hold(true) keeps the panel open (outside clicks ignored) while Send is in use; hold(false) hands it back like the Tray does.
 export function createSend(invoke,pick,hold=()=>{}){
   const root=$('send'),sheet=$('send-sheet'),chosen=new Set(),peers=new Map(),art=new Map();
-  // LocalSend (any phone with the app) or Quick Share (Android, built in); remembered between sessions.
-  let method=(()=>{try{return ['quickshare','browser','contact'].find(m=>m===localStorage.getItem('send-method'))||'localsend'}catch{return 'localsend'}})();
+  // LocalSend (any phone with the app), Quick Share (Android, built in); remembered between sessions.
+  const saved=(()=>{try{return localStorage.getItem('send-method')}catch{return null}})();
+  let method=['quickshare','browser','contact'].find(m=>m===saved)||'localsend';
+  const LABEL={localsend:'LocalSend',quickshare:'Quick Share',browser:'QR Code',contact:'Contact'};
   // QR Code: this PC sends (needs files first) or receives from a phone (the arrow works at once); remembered.
   const role='receiver';
-  const quick=p=>p?.protocol==='quickshare';
+  // Which way of sending found this device.
+  const way=p=>p?.protocol==='quickshare'?p.protocol:'localsend';
   let sharing=false;
   let files=[],device='',view='',sending=false,starting=false,searching=false,initialized=false,picking=false,lastArt='',returnFocus=null;
   paintIcons(root);
@@ -38,7 +41,7 @@ export function createSend(invoke,pick,hold=()=>{}){
     $('send-size').textContent=n?(n===1&&list[0].directory?inside(list[0])+' · ':'')+bytes(list.reduce((v,f)=>v+f.size,0))+' total':rx?'Or add files to share too':'Add files or drop them here';
     $('send-alias').textContent=browser?'Any phone or computer':peer?peer.alias:'Choose device';
     $('send-address').textContent=browser?(sharing?'Sharing now':'Scan to connect'):peer?(peer.model||peer.address.split(':')[0]):'Same Wi-Fi';
-    $('send-via').textContent=browser?'QR Code':(peer?quick(peer):method==='quickshare')?'Quick Share':'LocalSend';
+    $('send-via').textContent=browser?'QR Code':LABEL[peer?way(peer):method==='contact'?'localsend':method];
     const friend=viaContact()?contacts.current():null;
     if(viaContact()){
       $('send-alias').textContent=friend?friend.name:'Choose contact';$('send-via').textContent='Contact';
@@ -101,7 +104,7 @@ export function createSend(invoke,pick,hold=()=>{}){
     const list=$('send-list');
     const browser=method==='browser';
     if(browser){list.replaceChildren();const art=document.createElement('div');art.className='qr-art';art.innerHTML=QR_ART;list.append(art);return}
-    const shown=[...peers.values()].filter(p=>quick(p)===(method==='quickshare'));
+    const shown=[...peers.values()].filter(p=>way(p)===method);
     // The radar (its rings and Sora's face) is made once and kept; a redraw (Scan, a result) only redraws the bubbles,
     // so the rings never restart or blink. Their delays come from a shared clock, in case the radar is made again.
     let radar=list.querySelector(':scope>.radar');
@@ -124,7 +127,7 @@ export function createSend(invoke,pick,hold=()=>{}){
       if(!placed.has(p.id)){placed.add(p.id);b.classList.add('new');b.style.setProperty('--d',(fresh++*110)+'ms')}
       const ico=document.createElement('i');ico.className='dev-ico';ico.append(glyph(p.kind==='tablet'?'tablet':p.kind==='laptop'?'laptop':'phone'));
       const name=document.createElement('span');name.className='bubble-name';name.textContent=p.alias;
-      const via=(p.model?p.model+' · ':'')+(quick(p)?'Quick Share':'LocalSend')+' · '+p.address.split(':')[0];b.setAttribute('aria-label',p.alias+' · '+via);
+      const via=(p.model?p.model+' · ':'')+LABEL[way(p)]+' · '+p.address.split(':')[0];b.setAttribute('aria-label',p.alias+' · '+via);
       // Hover card beside the bubble (towards the middle, so it stays inside the radar).
       const card=document.createElement('span'),title=document.createElement('strong'),sub=document.createElement('small');
       card.className='bubble-card '+(x<0?'right':'left');title.textContent=p.alias;sub.textContent=via;card.append(title,sub);
@@ -177,7 +180,7 @@ export function createSend(invoke,pick,hold=()=>{}){
     if(fetching())return;const asked0=method;if(!ip)lastScan={method:asked0,at:Date.now()};searching=true;$('send-scan').disabled=$('send-connect').disabled=true;if(!ip)$('send-scan').textContent='Scanning…';$('send-ip-error').textContent='';if(!ip&&view==='devices')deviceRows();
     try{
       if(ip){const p=await invoke('send_lookup',{address:ip});peers.set(p.id,p);device=p.id;$('send-pin').value='';$('send-pin').hidden=true;if(view==='devices')closeSheet();note('Ready to send')}
-      else{const asked=method,found=await invoke('send_scan',{method:asked});for(const [id,p] of peers)if(quick(p)===(asked==='quickshare'))peers.delete(id);found.forEach(p=>peers.set(p.id,p));if(!peers.has(device))device=found.length===1?found[0].id:'';note(found.length?'Choose a nearby device':asked==='quickshare'?'No Android found':'No devices found')}
+      else{const asked=method,found=await invoke('send_scan',{method:asked});for(const [id,p] of peers)if(way(p)===asked)peers.delete(id);found.forEach(p=>peers.set(p.id,p));if(!peers.has(device))device=found.length===1?found[0].id:'';note(found.length?'Choose a nearby device':asked==='quickshare'?'No Android found':'No devices found')}
     }catch(e){if(ip)$('send-ip-error').textContent=String(e);else{note(String(e),true);if(view==='devices')$('send-list').replaceChildren(empty(String(e)))}return}
     finally{searching=false;$('send-scan').disabled=$('send-connect').disabled=false;$('send-scan').textContent='Scan';summary()}
     if(view==='devices'&&!ip)deviceRows();
@@ -187,11 +190,11 @@ export function createSend(invoke,pick,hold=()=>{}){
   function setMethod(m){
     method=m;try{localStorage.setItem('send-method',m)}catch{}
     $('notch')?.classList.toggle('method-contact',m==='contact');
-    $('method-name').textContent={localsend:'LocalSend',quickshare:'Quick Share',browser:'QR Code',contact:'Contact'}[m];
+    $('method-name').textContent=LABEL[m];
     for(const b of $('method-menu').children)b.setAttribute('aria-selected',String(b.dataset.method===m));closeMethodMenu();
     $('send-manual').hidden=m!=='localsend';$('send-scan').hidden=m==='browser'||m==='contact';setIp(false);
     if(m==='contact')contacts.refresh().then(()=>contacts.check(contacts.current()?.id));
-    if(device&&quick(peers.get(device))!==(m==='quickshare'))device='';
+    if(device&&way(peers.get(device))!==m)device='';
     $('send-pin').hidden=true;
     // Switching to or from Sora Contact swaps the whole view.
     if(view==='devices'){if(m==='contact'||contacts.isOpen())openSheet('devices');else{$('send-sheet-title').textContent=deviceTitle();deviceRows();autoScan()}}summary();prepare()

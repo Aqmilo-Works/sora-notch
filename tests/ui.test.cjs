@@ -160,7 +160,7 @@ const server=http.createServer((req,res)=>{if(req.url==='/mascot-test'){res.setH
   assert.match(await page.locator('#music-source img').getAttribute('src'),/logos\/color\/brave\.png$/,'a late answer for the previous player never replaces the current icon');
   await page.screenshot({path:path.join(artifacts,'rev1108-player-badge.png')});console.log('PASS: 14 source icons load, the cover is cut around the unframed logo, same-source image persists, unknown/stale fallback is safe.');
   await page.getByRole('button',{name:'Settings',exact:true}).click();await page.waitForFunction(()=>window.__calls.some(c=>c.name==='open_settings'));
-  assert.equal(await page.locator('#settings').count(),0,'settings are no longer inside the notch');assert.equal(await page.locator('nav .nav:not([hidden])').count(),5,'the notch has Home, Music, Tray, Send and Board');assert.equal(await page.locator('nav .nav[hidden]').count(),2,'Labs tabs stay hidden while their modules are off');
+  assert.equal(await page.locator('#settings').count(),0,'settings are no longer inside the notch');assert.equal(await page.locator('nav .nav:not([hidden])').count(),5,'the notch has Home, Music, Tray, Send and Board');assert.equal(await page.locator('nav .nav[hidden]').count(),3,'Labs tabs stay hidden while their modules are off');
   console.log('PASS: the gear opens the separate Settings window; the notch includes the Send tab.');
   // Edge handle: idle strip, hover glow with dwell fill, and its switch
   await page.evaluate(()=>window.__emit('edge-mode',true));
@@ -240,7 +240,7 @@ const server=http.createServer((req,res)=>{if(req.url==='/mascot-test'){res.setH
   assert.equal(await page.locator('#notch').evaluate(e=>e.classList.contains('mascot-wink')),false,'the timer has no mascot animation for now');
   await page.evaluate(()=>window.__emit('play-intro'));await page.waitForSelector('#notch.mascot-wink');const noticeStart=Date.now();
   assert.equal(await page.locator('#notch').evaluate(e=>e.classList.contains('compact')),true);
-  const pose=await page.locator('#eye-left').getAttribute('d');await page.waitForTimeout(650);assert.notEqual(await page.locator('#eye-left').getAttribute('d'),pose);assert(Math.abs(Number(await page.locator('#eye-left').getAttribute('stroke-width'))-9)<.2);assert(Number(await page.locator('#eye-right').getAttribute('stroke-width'))>12);
+  const pose=await page.locator('#eye-left').getAttribute('d');await page.waitForTimeout(650);assert.notEqual(await page.locator('#eye-left').getAttribute('d'),pose);assert(await page.locator('#eye-left').evaluate(e=>e.getBBox().height)>15,'left eye stays open in the wink');assert(await page.locator('#eye-right').evaluate(e=>e.getBBox().height)<10,'right eye winks shut');
   assert.equal(await page.locator('#mascot').evaluate(e=>Number(getComputedStyle(e).opacity)),1);
   await page.screenshot({path:path.join(artifacts,'rev1104-timer-complete.png')});
   await page.waitForSelector('#notch:not(.mascot-wink)');const elapsed=Date.now()-noticeStart;assert(elapsed>=2900&&elapsed<=4100,elapsed);assert.equal(await page.locator('#timer-notice').isVisible(),false);
@@ -269,18 +269,18 @@ const server=http.createServer((req,res)=>{if(req.url==='/mascot-test'){res.setH
   await page.getByRole('button',{name:'Music',exact:true}).click();await page.waitForTimeout(350);
   const loadingCentered=await page.locator('#lyrics-lines').evaluate(el=>{const a=el.getBoundingClientRect(),b=el.firstElementChild.getBoundingClientRect();return {text:el.textContent,offset:Math.abs((a.top+a.bottom-b.top-b.bottom)/2),align:getComputedStyle(el).textAlign}});assert.match(loadingCentered.text,/Finding lyrics/);assert(loadingCentered.offset<1);assert.equal(loadingCentered.align,'center');
   console.log('PASS: shared Home baseline, exactly two events, row snapping through final pair, centered lyric loading state.');
-  const mp=await browser.newPage();await mp.goto('http://127.0.0.1:18766/mascot-test');await mp.setContent(`<main id="notch" class="compact playing"><button id="face"><svg id="mascot" viewBox="0 0 160 70"><g id="face-rig"><path id="eye-left"/><path id="eye-right"/><path id="mascot-mouth"/></g></svg></button></main><script type="module" src="http://127.0.0.1:18766/mascot.js"></script>`);
-  await mp.waitForTimeout(4100);assert(Number(await mp.locator('#eye-left').getAttribute('stroke-width'))<9.5);
+  const mp=await browser.newPage();await mp.goto('http://127.0.0.1:18766/mascot-test');await mp.setContent(`<main id="notch" class="compact playing"><button id="face"><svg id="mascot" viewBox="0 0 160 70"><g id="face-rig"><defs><clipPath id="clip-left"><path id="clip-left-d"/></clipPath><clipPath id="clip-right"><path id="clip-right-d"/></clipPath></defs><path id="eye-left" class="eye"/><path id="eye-right" class="eye"/><circle id="pupil-left" class="pupil" clip-path="url(#clip-left)"/><circle id="pupil-right" class="pupil" clip-path="url(#clip-right)"/></g></svg></button></main><script type="module" src="http://127.0.0.1:18766/mascot.js"></script>`);
+  await mp.waitForTimeout(4100);assert(await mp.locator('#eye-left').evaluate(e=>e.getBBox().height)<10,'listening: lids low');
   const notes=await mp.locator('#music-notes g').count();assert(notes>0);
-  await mp.locator('#face').dispatchEvent('pointerenter');await mp.waitForTimeout(450);assert(Number(await mp.locator('#eye-left').getAttribute('stroke-width'))>13.5);
-  await mp.waitForTimeout(1600);assert(Number(await mp.locator('#eye-left').getAttribute('stroke-width'))>13.5);
-  await mp.locator('#face').dispatchEvent('pointerleave');await mp.waitForTimeout(4000);assert(Number(await mp.locator('#eye-left').getAttribute('stroke-width'))>13.5);
+  await mp.locator('#face').dispatchEvent('pointerenter');await mp.waitForTimeout(450);assert(await mp.locator('#eye-left').evaluate(e=>e.getBBox().height)>27,'awake: eyes wide open');
+  await mp.waitForTimeout(1600);assert(await mp.locator('#eye-left').evaluate(e=>e.getBBox().height)>27,'awake: eyes wide open');
+  await mp.locator('#face').dispatchEvent('pointerleave');await mp.waitForTimeout(4000);assert(await mp.locator('#eye-left').evaluate(e=>e.getBBox().height)>27,'awake: eyes wide open');
   console.log('PASS: mascot opens within 450 ms, floating notes render, and five-second awake hold remains.');
   for(const playing of [false,true]){
    await mp.locator('#notch').evaluate((e,playing)=>{e.classList.toggle('playing',playing);e.classList.add('mascot-wink')},playing);
-   const motion=await mp.evaluate(()=>new Promise(resolve=>{const samples=[],start=performance.now();function frame(){const eye=document.querySelector('#eye-left');samples.push([...eye.getAttribute('d').matchAll(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)].map(m=>Number(m[0])));if(performance.now()-start<650)requestAnimationFrame(frame);else resolve(samples)}frame()}));
-   assert(motion.length>20);const last=motion.at(-1);assert(last[6]-last[0]>10);let maxStep=0;for(let i=1;i<motion.length;i++)for(let j=0;j<last.length;j++)maxStep=Math.max(maxStep,Math.abs(motion[i][j]-motion[i-1][j]));assert(maxStep<6,'Wink discontinuity '+maxStep);
-   await mp.locator('#notch').evaluate(e=>e.classList.remove('mascot-wink'));await mp.waitForTimeout(650);assert(Number(await mp.locator('#eye-left').getAttribute('stroke-width'))>8);
+   const motion=await mp.evaluate(()=>new Promise(resolve=>{const samples=[],start=performance.now();function frame(){const eye=document.querySelector('#eye-right');samples.push([...eye.getAttribute('d').matchAll(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)].map(m=>Number(m[0])));if(performance.now()-start<650)requestAnimationFrame(frame);else resolve(samples)}frame()}));
+   assert(motion.length>20);const last=motion.at(-1);assert(last[1]>36,'right eye winks shut: '+last[1]);let maxStep=0;for(let i=1;i<motion.length;i++)for(let j=0;j<last.length;j++)maxStep=Math.max(maxStep,Math.abs(motion[i][j]-motion[i-1][j]));assert(maxStep<6,'Wink discontinuity '+maxStep);
+   await mp.locator('#notch').evaluate(e=>e.classList.remove('mascot-wink'));await mp.waitForTimeout(650);assert(await mp.locator('#eye-left').evaluate(e=>e.getBBox().height)>3,'eyes reopen after the wink');
   }
   console.log('PASS: smooth one-eye chevron transition from idle and music states.');
 await mp.close();
@@ -394,7 +394,7 @@ await mp.close();
   // Start-up: the notch drops in first, then the mascot pops in and greets; no listening pose or idle motion in between
   const boot=await browser.newPage({viewport:{width:600,height:300}});
   await boot.addInitScript(()=>{Object.defineProperty(navigator,'webdriver',{get:()=>false});const L={};window.__TAURI__={event:{listen:async(n,f)=>{L[n]=f;return()=>{}}},core:{invoke:async(name,args={})=>{if(name==='set_panel'){await new Promise(r=>setTimeout(r,120));L['view-scale']?.({payload:.85});return null}if(name==='window_visible')return true;if(name==='shelf_list')return[];if(name==='media_status')return{title:'Song',artist:'Artist',album:'',playing:true,position:10,duration:200,playback_rate:1,can_seek:true,source:'Spotify.exe',artwork:null};if(name==='weather')return{current:{temperature_2m:27,apparent_temperature:29,relative_humidity_2m:70,weather_code:0,is_day:1}};return null}}};
-   window.__boot=[];const t0=performance.now();const loop=()=>{const n=document.querySelector('#notch'),f=document.querySelector('#mascot');if(n&&f){const s=getComputedStyle(n);window.__boot.push({t:Math.round(performance.now()-t0),y:s.translate,o:Number(s.opacity),m:Number(getComputedStyle(f).opacity),w:n.classList.contains('mascot-wink'),calm:n.classList.contains('mascot-calm'),notes:Number(document.querySelector('#music-notes')?.getAttribute('opacity')||0),eye:Number(document.querySelector('#eye-right').getAttribute('stroke-width'))})}requestAnimationFrame(loop)};addEventListener('DOMContentLoaded',loop)});
+   window.__boot=[];const t0=performance.now();const loop=()=>{const n=document.querySelector('#notch'),f=document.querySelector('#mascot');if(n&&f){const s=getComputedStyle(n);window.__boot.push({t:Math.round(performance.now()-t0),y:s.translate,o:Number(s.opacity),m:Number(getComputedStyle(f).opacity),w:n.classList.contains('mascot-wink'),calm:n.classList.contains('mascot-calm'),notes:Number(document.querySelector('#music-notes')?.getAttribute('opacity')||0),eye:document.querySelector('#eye-left').getBBox().height})}requestAnimationFrame(loop)};addEventListener('DOMContentLoaded',loop)});
   await boot.goto('http://127.0.0.1:18766');await boot.waitForTimeout(3000);
   const seq=await boot.evaluate(()=>window.__boot);
   const firstVisible=seq.find(s=>s.o>0.02),popAt=seq.find(s=>s.m>0.05&&s.o>0.02),firstWink=seq.find(s=>s.w);
@@ -403,7 +403,7 @@ await mp.close();
   assert(firstWink&&Math.abs(firstWink.t-popAt.t)<120,'the greeting starts together with the pop: '+JSON.stringify([popAt,firstWink]));
   assert(seq.filter(s=>s.t>=firstVisible.t&&s.t<=popAt.t+3000).every(s=>s.calm),'calm for the whole greeting');
   assert(seq.filter(s=>s.t>popAt.t&&s.t<popAt.t+3000).every(s=>s.notes<.05),'no music notes during the greeting');
-  assert(seq.filter(s=>s.t>popAt.t+300&&s.t<popAt.t+2000).every(s=>s.eye>12),'the right eye stays open (no closed-eye listening pose) during the greeting');
+  assert(seq.filter(s=>s.t>popAt.t+300&&s.t<popAt.t+2000).every(s=>s.eye>12),'the left eye stays open (no closed-eye listening pose) during the greeting');
   await boot.close();
   // Start with Edge handle enabled and sample the real animation frames without moving the pointer.
   const modes=await browser.newPage({viewport:{width:680,height:260}});
@@ -470,6 +470,41 @@ await mp.close();
   await sw.locator('#position-seg button[data-v=right]').click();await sw.waitForFunction(()=>window.__calls.filter(c=>c.name==='set_desktop_preferences').at(-1).args.preferences.notch_position==='right');
   await sw.locator('#display-seg button').nth(1).click();await sw.waitForFunction(()=>window.__calls.filter(c=>c.name==='set_desktop_preferences').at(-1).args.preferences.notch_display==='\\\\.\\DISPLAY2');
   await sw.locator('#size-input').fill('40');await sw.waitForFunction(()=>{const p=window.__calls.filter(c=>c.name==='set_desktop_preferences').at(-1).args.preferences;return p.notch_size===40&&p.notch_position==='right'&&p.notch_display==='\\\\.\\DISPLAY2'&&p.game_mode==='auto'});
+  // Panel and Notifications started from the one size of before; each slider previews and saves only its own.
+  for(const [id,key,part,v] of [['panel-size','panel_size',1,'70'],['notice-size','notification_size',2,'15']]){
+   await sw.waitForFunction(()=>!document.querySelector('#size-input').disabled);const before=await sw.evaluate(()=>window.__calls.length);
+   await sw.locator('#'+id+'-input').fill(v);await sw.waitForFunction(([key,v])=>window.__calls.filter(c=>c.name==='set_desktop_preferences').at(-1).args.preferences[key]===v,[key,Number(v)]);
+   await sw.waitForFunction(([n,part])=>window.__calls.slice(n).some(c=>c.name==='preview_notch_size'&&c.args.part===part&&c.args.size===null),[before,part]);
+   assert.deepEqual(await sw.evaluate(n=>window.__calls.slice(n).filter(c=>c.name==='preview_notch_size').map(c=>[c.args.part,c.args.size]),before),[[part,Number(v)],[part,null]]);
+   assert.equal(await sw.locator('#'+id+'-out').textContent(),v+'%');
+  }
+  // Held, a slider previews live and saves nothing; the preview ends only when it is let go, also where it started (no change event then).
+  await sw.waitForFunction(()=>!document.querySelector('#size-input').disabled);
+  for(const [id,part] of [['size',0],['panel-size',1],['notice-size',2]]){
+   await sw.locator('#'+id+'-input').scrollIntoViewIfNeeded();const box=await sw.locator('#'+id+'-input').boundingBox(),y=box.y+box.height/2;
+   const calls=n=>sw.evaluate(n=>window.__calls.slice(n).filter(c=>/notch_size|set_desktop_preferences/.test(c.name)).map(c=>c.name==='preview_notch_size'?[c.args.part,c.args.size]:'saved'),n);
+   const start=Number(await sw.locator('#'+id+'-input').inputValue()),at=v=>box.x+8+(box.width-16)*v/100,n=await sw.evaluate(()=>window.__calls.length);
+   await sw.mouse.move(at(start),y);await sw.mouse.down();await sw.mouse.move(at(85),y,{steps:4});await sw.waitForTimeout(300);
+   const held=await calls(n);assert(held.length>1&&held.every(c=>c[0]===part&&typeof c[1]==='number'),id+' live while held: '+JSON.stringify(held));
+   for(let i=0;i<40&&Number(await sw.locator('#'+id+'-input').inputValue())!==start;i++){const v=Number(await sw.locator('#'+id+'-input').inputValue());await sw.mouse.move(at(start)+(i?(start-v)+i%3-1:0),y+60)}
+   assert.equal(Number(await sw.locator('#'+id+'-input').inputValue()),start);await sw.mouse.up();await sw.waitForTimeout(100);
+   const all=await calls(n);assert.deepEqual(all.at(-1),[part,null]);assert.equal(all.filter(c=>c[1]===null).length,1);assert(!all.includes('saved'));
+  }
+  // Something else is saved while a slider is held (Settings does that by itself too): the slider stays live, keeps its
+  // place and its preview, and its own size is saved when it is let go.
+  {const box=await sw.locator('#notice-size-input').boundingBox(),y=box.y+box.height/2,at=v=>box.x+8+(box.width-16)*v/100;
+   const start=Number(await sw.locator('#notice-size-input').inputValue()),n=await sw.evaluate(()=>window.__calls.length);
+   await sw.mouse.move(at(start),y);await sw.mouse.down();await sw.mouse.move(at(80),y,{steps:4});
+   for(let i=0;i<2;i++){await sw.evaluate(()=>document.getElementById('maximize-toggle').dispatchEvent(new Event('change')));await sw.waitForTimeout(250);}
+   await sw.mouse.move(at(40),y,{steps:4});await sw.waitForTimeout(150);
+   const v=Number(await sw.locator('#notice-size-input').inputValue());assert(Math.abs(v-40)<=3,'still dragged: '+v);
+   const mid=await sw.evaluate(n=>window.__calls.slice(n).filter(c=>c.name==='preview_notch_size').map(c=>c.args.size),n);assert(!mid.includes(null),'no end while held: '+JSON.stringify(mid));
+   await sw.mouse.up();await sw.waitForFunction(v=>window.__calls.filter(c=>c.name==='set_desktop_preferences').at(-1).args.preferences.notification_size===v,v);
+   await sw.waitForFunction(n=>window.__calls.slice(n).filter(c=>c.name==='preview_notch_size').at(-1).args.size===null,n);
+   await sw.evaluate(start=>{const e=document.getElementById('notice-size-input');e.value=start;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))},start);
+   await sw.waitForFunction(v=>window.__calls.filter(c=>c.name==='set_desktop_preferences').at(-1).args.preferences.notification_size===v,start);}
+  assert.deepEqual(await sw.evaluate(()=>{const p=window.__calls.filter(c=>c.name==='set_desktop_preferences').at(-1).args.preferences;return[p.notch_size,p.panel_size,p.notification_size]}),[40,70,15]);
+  assert.equal(await sw.locator('#size-input').inputValue(),'40');
   assert.equal(await sw.locator('#position-seg button.on').textContent(),'Right');
   await sw.screenshot({path:path.join(artifacts,'settings-notch-placement.png')});
   await sw.locator('.tab[data-section=notch]').click();await sw.waitForFunction(()=>!document.querySelector('#maximize-toggle').disabled);

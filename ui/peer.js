@@ -9,7 +9,7 @@ const face=()=>{const f=el('div','pc-face');f.append(el('i'),el('i'));return f};
 const initials=name=>{const w=name.split(/[\s_-]+/).filter(Boolean);return(w.length>1?w[0][0]+w[1][0]:(w[0]||'?').slice(0,2)).toUpperCase()};
 const METHODS=[['localsend','LocalSend'],['quickshare','Quick Share'],['browser','QR Code'],['contact','Contact']];
 // How tall the notch is for each screen (notch px). Off and empty match the sheet of the other ways (send.js).
-const HEIGHT={off:294,empty:294,few:286,list:382,share:433,enter:340,pair:332,flight:350};
+const HEIGHT={off:294,empty:294,few:294,list:382,share:433,enter:340,pair:332,flight:350};
 const ARC='<svg class="pc-ring" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="40"/><circle class="pc-ring-lit" cx="42" cy="42" r="40" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>';
 
 /** hooks: changed(), picked(), height(px), close(), method(name), retry(), cancel() */
@@ -197,9 +197,11 @@ export function createContacts(invoke,hooks){
   function sharePane(){
     const pane=el('div','pc-pane'),ticket=el('div','pc-ticket');
     const code=el('div','pc-code'),strong=el('strong');
-    if(invite.code){strong.append(document.createTextNode(invite.code.slice(0,14)),el('span','',' ••• '),document.createTextNode(invite.code.slice(-4)))}
+    if(invite.code){const t=el('b');t.style.font='inherit';t.append(document.createTextNode(invite.code.slice(0,14)),el('span','',' ••• '),document.createTextNode(invite.code.slice(-4)));strong.append(t)}
     else strong.textContent=error?'No code':'Making a code…';
     code.append(el('small','',error||'Your invite code'),strong);
+    const renew=button('pc-renew','',()=>{newInvite();draw()});renew.title=renew.ariaLabel='New code';
+    renew.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8"/><path d="M20 4v5h-5"/></svg>');if(invite.code)strong.append(renew);
     const foot=el('div','pc-foot');
     foot.insertAdjacentHTML('afterbegin','<svg class="pc-clock" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9"/><circle class="pc-clock-lit" cx="11" cy="11" r="9" pathLength="100" stroke-dasharray="100"/></svg>');
     const copy=button('pc-pill main pc-copy','Copy code',async()=>{
@@ -242,7 +244,7 @@ export function createContacts(invoke,hooks){
     const seconds=Math.max(0,Math.ceil((invite.until-Date.now())/1000));
     left.textContent=!invite.code?'':seconds?'Works once · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+' left':'Code expired';
     root.querySelector('.pc-clock-lit').style.strokeDashoffset=String(invite.code?100-Math.min(100,seconds*1000/invite.life*100):100);
-    if(invite.code&&!seconds){root.querySelector('.pc-copy').textContent='New code';return}
+    if(invite.code&&!seconds){newInvite();draw();return}
     clock=setTimeout(tick,1000);
   }
   function drawPair(){
@@ -255,7 +257,7 @@ export function createContacts(invoke,hooks){
     box.append(digits,el('small','pc-ask','Same number on '+state.pair.name+'’s screen?'),row);
     body.replaceChildren(box);
   }
-  const answer=yes=>{const p=state.pair;if(!p)return;invoke('peer_confirm',{id:p.id,yes}).catch(()=>{});state.pair=null;pairWait=yes;view='main';fresh=true;draw()};
+  const answer=yes=>{const p=state.pair;if(!p)return;invoke('peer_confirm',{id:p.id,yes}).catch(()=>{});state.pair=null;invite.until=0;pairWait=yes;view='main';fresh=true;draw()};
   const run=async(what,fn)=>{if(busy)return;busy=what;if(what!=='add')error='';message='';draw();try{await fn()}catch(e){error=String(e);pairWait=false}busy='';draw();hooks.changed()};
   const flash=text=>{message=text;clearTimeout(flashTimer);flashTimer=setTimeout(()=>{message='';draw()},5000)};
 

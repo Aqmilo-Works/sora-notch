@@ -98,9 +98,9 @@ pub fn start(app: &AppHandle) {
                 let Some((title, sub, body)) = texts(&data) else { continue };
                 // A browser's notification names the site in its subtitle: that becomes the label.
                 let site = (is_browser(&name) && !sub.is_empty()).then(|| sub.clone());
-                // WhatsApp linked in Sora and Telegram signed in bring the same messages themselves, ready to answer.
+                // WhatsApp linked in Sora brings the same messages itself, ready to answer.
                 let from = |a: &str| name.to_lowercase().contains(a) || site.as_deref().is_some_and(|s| s.to_lowercase().contains(a));
-                if (crate::whatsapp::linked() && from("whatsapp")) || (crate::telegram::ready() && from("telegram")) { continue; }
+                if crate::whatsapp::linked() && from("whatsapp") { continue; }
                 let detail = if site.is_some() || sub.is_empty() { body.clone() } else { format!("{sub} · {body}") };
                 if duplicate(&mut recent, &title, &detail) { continue; }
                 let claude = name.to_lowercase().contains("claude");

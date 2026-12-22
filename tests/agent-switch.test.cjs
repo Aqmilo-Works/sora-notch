@@ -22,6 +22,7 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
       if(name==='agents_state')return window.__sessions;
       if(name==='agent_pending')return window.__pending;
       if(name==='agent_hooks')return{claude:true};
+      if(name==='claude_login'){window.__login=(window.__login||0)+1;return null}
       if(name==='agent_usage'&&window.__usage)return window.__usage;
       if(name==='agent_usage')return window.__agy?{claude:null,codex:null,antigravity:window.__agy}:{claude:null,codex:{primary:{used:42,resets:now+3600000,mins:300},secondary:{used:12,resets:now+86400000*3,mins:10080}}};
       if(name==='monitors'||name==='shelf_list'||name==='board_list'||name==='history_list'||name==='app_marks')return[];
@@ -62,6 +63,14 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
   await page.waitForTimeout(300);
   assert.deepEqual(await page.locator('#ai-side .ai-limit span').evaluateAll(s=>s.map(x=>x.firstChild.textContent)),['Antigravity · Opus 4.6'],'one row: the most used model');
   await page.screenshot({path:path.join(artifacts,'agent-usage-antigravity.png')});
+  // Claude Code signed out: one row with a flat Sign in button that starts the login.
+  await page.evaluate(()=>{window.__usage={claude:{signin:true},codex:null};window.__emit('agents-usage')});
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#ai-side .ai-signin span').innerText(),'Claude · signed out');
+  await page.screenshot({path:path.join(artifacts,'agent-usage-signin.png')});
+  await page.click('#ai-side .ai-signin button');
+  assert.equal(await page.evaluate(()=>window.__login),1,'the button starts the login');
+  await page.evaluate(()=>{window.__usage=undefined});
   // Three agents and four usage rows are more than the normal panel holds: it grows instead of cutting them.
   await page.setViewportSize({width:760,height:620});
   const view=()=>page.evaluate(()=>{const n=document.querySelector('#notch'),r=n.getBoundingClientRect(),room=q=>Math.round(r.bottom-Math.max(0,...[...document.querySelectorAll(q)].map(e=>e.getBoundingClientRect().bottom)));return{h:n.offsetHeight,side:room('#ai-side .ai-pick,#ai-side .ai-limit'),card:room('#ai-main .ai-opt,#ai-main .ai-actions button')}});

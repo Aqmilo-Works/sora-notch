@@ -1000,8 +1000,9 @@ body.panel-mode:not(.ready) #music-glow,body.panel-mode.closing #music-glow{opac
 #notch #alarm-editor .grp{display:flex;flex-direction:column;gap:8px}
 #notch #alarm-editor .t-alarm .opt{margin-top:0}
 /* No grey block over a number you are about to change */
-/* Selection shows only while setting something in a Home menu (alarm, event, timer...); nowhere else in the panel. */
-#notch input::selection,#notch textarea::selection{background:transparent;color:inherit;-webkit-text-fill-color:inherit}
+/* Text you can edit shows what is selected, everywhere in the panel (search boxes, the PIN, the teleprompter script); the Home
+   menus below keep their own grey. Plain labels and buttons stay unselectable. */
+#notch input::selection,#notch textarea::selection{background:#4f9dff59;color:#fff;-webkit-text-fill-color:#fff}
 #notch .editor-view input::selection,#notch .editor-view textarea::selection{background:#ffffff3d;color:#fff;-webkit-text-fill-color:#fff}
 #notch #todo-editor.anytime .wheel .on{color:#a1a1a6}
 #notch #todo-editor .todo-all .mk-none{margin:6px 0}

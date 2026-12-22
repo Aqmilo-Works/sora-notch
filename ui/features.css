@@ -43,10 +43,12 @@ body.panel-mode .notch[data-view="board-preview"]{height:var(--pv-h,234px)!impor
 #notch #board .fx-scroll{margin:-6px -20px 0;padding:6px 20px 4px;display:flex;align-items:stretch;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 #notch #board .fx-empty{width:100%;min-width:600px}
 #notch .bd-grid{display:grid;grid-template-rows:118px;grid-auto-flow:column;grid-auto-columns:140px;gap:10px;width:max-content;padding:0}
-#notch .bd-card{--fill:#f3f2ef;--ink:#121214;position:relative;display:flex;flex-direction:column;width:140px;height:118px;padding:0;border-radius:16px;background:var(--fill);color:var(--ink);text-align:left;overflow:hidden;box-shadow:inset 0 0 0 1px #ffffff10;transition:box-shadow .15s}
-#notch .bd-card:hover{box-shadow:inset 0 0 0 1.5px #ffffff3d}
+#notch .bd-card{--fill:#f3f2ef;--ink:#121214;position:relative;display:flex;flex-direction:column;width:140px;height:118px;padding:0;border-radius:16px;background:var(--fill);color:var(--ink);text-align:left;overflow:hidden}
+/* Card strokes. The inner ring is an overlay, so a picture or the footer can never cover it; the blue ring of the picked card sits outside, on the black, so it reads on every fill and beside the yellow one of a kept card. */
+#notch .bd-card::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff24;pointer-events:none;z-index:4}
+#notch .bd-card:hover::after{box-shadow:inset 0 0 0 2px #ffffffb3,inset 0 0 0 3px #0006}
 #notch .bd-card:active{transform:none}
-#notch .bd-card:focus-visible{outline:2px solid #4f9dff;outline-offset:2px}
+#notch .bd-card.sel,#notch .bd-card:focus-visible{outline:2px solid #4f9dff;outline-offset:2px}
 #notch .bd-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:3px;padding:11px 12px 6px;overflow:hidden}
 #notch .bd-text{font-size:11.5px;line-height:15px;font-weight:500;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;white-space:pre-wrap}
 #notch .bd-card.tag-code{--fill:#1b1b1f;--ink:#a9c8ff}
@@ -77,7 +79,7 @@ body.panel-mode .notch[data-view="board-preview"]{height:var(--pv-h,234px)!impor
 #notch .pv-play svg{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -9px;padding:0;color:#fff}
 #notch .pv-play::before{content:'';position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:#000a;transition:background .15s,transform .15s}
 #notch .pv-play:hover::before{background:#ff3b30;transform:scale(1.06)}
-#notch .pv-play:focus-visible{outline:2px solid #4f9dff;outline-offset:2px}
+#notch .pv-play:focus-visible{outline:2px solid #4f9dff;outline-offset:-2px}
 #notch .bd-ico{width:12px;height:12px;border-radius:3px;flex:none}
 #notch .bd-title{font-size:12px;line-height:15px;font-weight:600;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 #notch .bd-kind{font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -89,7 +91,7 @@ body.panel-mode .notch[data-view="board-preview"]{height:var(--pv-h,234px)!impor
 #notch .bd-act:hover{background:#000;color:#fff}
 #notch .bd-act.on{color:#f5b82e}
 #notch .bd-act svg{width:12px;height:12px;stroke-width:2.2}
-#notch .bd-card.kept{box-shadow:inset 0 0 0 2px #f5b82e}
+#notch .bd-card.kept::after{box-shadow:inset 0 0 0 2px #f5b82e,inset 0 0 0 3px #0006}
 #notch .bd-card.kept .bd-foot::after{content:'';position:absolute;right:12px;width:6px;height:6px;border-radius:50%;background:#f5b82e}
 #notch .bd-card.kept .bd-age{margin-right:12px}
 /* Chat history */
@@ -143,9 +145,7 @@ body.panel-mode .notch[data-view="board-preview"]{height:var(--pv-h,234px)!impor
 /* The cards keep their size and place while a preview is open (only the height is fixed: 6 + 118 + 4), so the shelf does not jump; the preview body is 26 px shorter instead (pv-body, pv-image). */
 #notch #board.previewing .fx-scroll{flex:none;height:128px}
 /* A ring laid over the card: a picture card's image (positioned) would paint over the card's own shadow or outline. */
-#notch .bd-card.sel::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 2px #4f9dff;pointer-events:none;z-index:4}
-#notch .bd-card.sel.kept::after{box-shadow:inset 0 0 0 2px #f5b82e}
-#notch .bd-preview{flex:none;display:flex;flex-direction:column;gap:8px;padding:8px 8px 10px;border-radius:18px;background:#101013;box-shadow:inset 0 0 0 1px #ffffff12}
+#notch .bd-preview{flex:none;display:flex;flex-direction:column;gap:8px;padding:8px 8px 10px;border-radius:18px;background:#101013;box-shadow:inset 0 0 0 1px #ffffff24}
 #notch .bd-preview[hidden]{display:none}
 #notch .pv-head{display:flex;align-items:center;gap:6px;flex:none}
 #notch .pv-chip{height:24px;padding:0 10px;border-radius:12px;display:inline-flex;align-items:center;background:#ffffff12;color:#d6d6dc;font-size:11px;font-weight:500;white-space:nowrap}
@@ -208,7 +208,8 @@ body.panel-mode .notch[data-view="board-preview"]{height:var(--pv-h,234px)!impor
 #notch .pv-load{align-self:flex-start;margin-top:6px}
 /* Code in a terminal window: a dark bar with the language, a black body, a prompt or line numbers */
 #notch .pv-code{padding:0;overflow:hidden;background:none}
-#notch .pv-term{border-radius:12px;background:#09090a;box-shadow:inset 0 0 0 1px #ffffff14;overflow:hidden}
+#notch .pv-term{position:relative;border-radius:12px;background:#09090a;overflow:hidden}
+#notch .pv-term::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff24;pointer-events:none}
 #notch .pv-term-bar{display:flex;align-items:center;gap:6px;height:28px;padding:0 12px;background:#161618;box-shadow:inset 0 -1px 0 #ffffff0d}
 #notch .pv-term-bar i{width:9px;height:9px;border-radius:50%;background:#3a3a3f}
 #notch .pv-term-bar span{margin-left:6px;font-size:11px;font-weight:500;color:#8e8e93}

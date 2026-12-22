@@ -3,6 +3,7 @@
 // Every tab fits the normal panel; only reading a transcript or summary opens the tall one. One main action per screen.
 // Pictures carry meaning: the meeting app's own logo, the live sound as a waveform. No classic controls.
 import {createAi} from './agents.js';
+import {createPrompter} from './prompter.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const ICON = {
@@ -62,9 +63,9 @@ const APP_MARKS = {};
 
 export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
   const notch = $('notch');
-  const flags = {agents: false, meeting: false, local_ai: false, store: false};
+  const flags = {agents: false, meeting: false, local_ai: false};
   let current = '';
-  function showTabs() { for (const id of ['history-button', 'history-clear']) { const b = $(id); if (b && flags.store) b.style.display = 'none'; } for (const t of ['agents', 'meeting']) { const b = document.querySelector(`nav [data-tab="${t}"]`); if (b) b.hidden = !flags[t]; } showRecapButton(); }
+  function showTabs() { for (const t of ['agents', 'meeting', 'prompter']) { const b = document.querySelector(`nav [data-tab="${t}"]`); if (b) b.hidden = !flags[t === 'prompter' ? 'meeting' : t]; } showRecapButton(); }
   function showRecapButton() { $('recap-button').hidden = !(flags.agents && current === 'agents'); }
   invoke('labs_state').then(f => { Object.assign(flags, f || {}); showTabs(); }).catch(() => {});
   invoke('app_marks').then(list => { for (const m of list || []) APP_MARKS[m.name] = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='${m.path}'/></svg>`); // The idle card is otherwise kept as drawn, with initials if it came first.
@@ -193,7 +194,8 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
       card.classList.add('live');
       const top = el('div', 'lb-row');
       const who = el('div', 'lb-who'); const timing = el('div', 'lb-row');
-      timing.append(el('span', 'lb-time', clock(s.seconds)), el('span', 'lb-pill rec' + (s.state === 'paused' ? ' paused' : ''), s.state === 'paused' ? 'Paused' : 'REC'));
+      // REC / Paused comes first, so it stays where it is while the clock grows.
+      timing.append(el('span', 'lb-pill rec' + (s.state === 'paused' ? ' paused' : ''), s.state === 'paused' ? 'Paused' : 'REC'), el('span', 'lb-time', clock(s.seconds)));
       who.append(el('span', 'lb-sub', s.meta?.provider || 'Recording'), timing);
       top.append(mark(s.meta?.provider, 'l', 'speaker'), who);
       const row = el('div', 'lb-row lb-acts');
@@ -205,6 +207,18 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
       card.append(top, row, el('div','lb-caption',s.caption || ''));
       if (s.warning) card.append(el('div', 'lb-warn', s.warning));
       requestAnimationFrame(paintWave);
+    } else if (mt.confirm?.pc) {
+      // All PC audio gets its own card: what ends up in the file.
+      card.classList.add('pc');
+      const top = el('div', 'lb-row'), orb = el('span', 'lb-orb'), who = el('div', 'lb-who'), src = el('div', 'lb-row lb-srcs');
+      orb.append(icon('speaker'));
+      who.append(el('span', 'lb-name', mt.confirm.title), el('span', 'lb-sub', 'Records everything this PC plays'));
+      top.append(orb, who);
+      for (const [i, n] of [['wave', 'Music'], ['play', 'Videos'], ['speaker', 'Alerts']]) { const c = el('span', 'lb-src'); c.append(icon(i), document.createTextNode(n)); src.append(c); }
+      src.append(el('span', 'lb-src etc', 'etc.'));
+      const row = el('div', 'lb-row lb-acts lb-end');
+      row.append(button('lb-ghost', 'Cancel', () => { mt.confirm = null; drawMeeting(); }), button('lb-primary rec', 'Record', () => { const c = mt.confirm; mt.confirm = null; start(c.req); }));
+      card.append(top, src, row);
     } else if (mt.confirm) {
       const top = el('div', 'lb-row'); top.append(mark(mt.confirm.provider, 'l', 'speaker'), el('div', 'lb-name', mt.confirm.title));
       card.append(top, el('p', 'lb-text', mt.confirm.text));
@@ -240,7 +254,7 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
       micBtn.setAttribute('aria-pressed', String(mt.mic));
       const moreBtn = iconButton('more', 'More', e => menu(e.currentTarget, [
         {label: 'Scan again', run: () => { radarFrom = performance.now(); mt.scan = null; drawMeeting(); scanMeetings(); }},
-        {label: 'Record all PC audio…', run: () => { mt.confirm = {provider: '', title: 'All PC audio', text: 'Everything this PC plays is recorded: music, videos and alerts too.', req: {pid: 0, mode: 'system', mic: mt.mic, broad_ok: true, title: 'All PC audio', provider: 'All PC audio'}}; drawMeeting(); }},
+        {label: 'Record all PC audio…', run: () => { mt.confirm = {pc: true, title: 'All PC audio', req: {pid: 0, mode: 'system', mic: mt.mic, broad_ok: true, title: 'All PC audio', provider: 'All PC audio'}}; drawMeeting(); }},
       ]), 'round');
       if (pick) {
         const top = el('div', 'lb-row');
@@ -301,7 +315,7 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
     clearInterval(poll); if (!on) return;
     poll = setInterval(async () => {
       if (current !== 'meeting' || mt.open) return;
-      try { const s = await invoke('meeting_state'); const was = live(), waited = mt.state?.state === 'waiting'; mt.state = s; if (!live()) { if (was) loadMeetings(); else if (waited && s.state !== 'waiting') drawMeeting(); return; } mt.levels.push(s.state === 'paused' ? 0 : s.level || 0); if (mt.levels.length > BARS) mt.levels.shift(); if (!box.querySelector('.lb-wave')) drawMeeting(); else paintWave(); } catch {}
+      try { const s = await invoke('meeting_state'); const was = live(), waited = mt.state?.state === 'waiting'; mt.state = s; if (!live()) { if (was) loadMeetings(); else if (waited && s.state !== 'waiting') drawMeeting(); return; } mt.levels.push(s.state === 'paused' ? 0 : Math.max(s.level || 0, s.mic_level || 0)); if (mt.levels.length > BARS) mt.levels.shift(); if (!box.querySelector('.lb-wave')) drawMeeting(); else paintWave(); } catch {}
     }, 150);
   }
   // Plays a recording from a line of its transcript: the call's sound and your mic together, read once as bytes (the
@@ -309,6 +323,31 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
   const player = {id: null, tracks: [], urls: [], at: null, segs: []};
   const markPlaying = at => { player.at = at; for (const r of box.querySelectorAll('.lb-seg')) r.classList.toggle('playing', r.dataset.id === at); };
   function stopPlayer() { for (const a of player.tracks) a.pause(); markPlaying(null); }
+  // The play button and the progress bar follow the sound of the open recording.
+  function paintPlayer() {
+    const a = player.id === mt.open ? player.tracks[0] : null, on = !!a && !a.paused;
+    const b = box.querySelector('.lb-playbtn');
+    if (b && b.getAttribute('aria-label') !== (on ? 'Pause' : 'Play')) { b.innerHTML = svg(on ? 'pause' : 'play'); b.setAttribute('aria-label', on ? 'Pause' : 'Play'); }
+    const row = box.querySelector('.lb-prog'); if (!row) return;
+    row.hidden = !a; if (!a) return;
+    const total = trackLength(a), t = Math.min(a.currentTime, total), track = row.querySelector('.lb-track');
+    row.querySelector('.lb-track i').style.width = (total ? t / total * 100 : 0) + '%';
+    row.firstChild.textContent = clock(t); row.lastChild.textContent = clock(total);
+    track.setAttribute('aria-valuemax', String(Math.round(total))); track.setAttribute('aria-valuenow', String(Math.round(t))); track.setAttribute('aria-valuetext', clock(t));
+  }
+  // A blob can report no duration; the recording's own length stands in.
+  const trackLength = a => Number.isFinite(a.duration) && a.duration ? a.duration : mt.items.find(i => i.meta.id === player.id)?.meta.duration_s || 0;
+  function seek(t) { const a = player.tracks[0]; if (!a) return; const to = Math.max(0, Math.min(t, trackLength(a))); for (const x of player.tracks) x.currentTime = to; paintPlayer(); }
+  function progress() {
+    const row = el('div', 'lb-row lb-prog'), track = el('div', 'lb-track');
+    track.append(el('i')); track.tabIndex = 0; track.setAttribute('role', 'slider'); track.setAttribute('aria-label', 'Position'); track.setAttribute('aria-valuemin', '0');
+    const to = e => { const r = track.getBoundingClientRect(), a = player.tracks[0]; if (a && r.width) seek((e.clientX - r.left) / r.width * trackLength(a)); };
+    track.onpointerdown = e => { track.setPointerCapture(e.pointerId); to(e); };
+    track.onpointermove = e => { if (track.hasPointerCapture(e.pointerId)) to(e); };
+    track.onkeydown = e => { const step = e.key === 'ArrowRight' ? 5 : e.key === 'ArrowLeft' ? -5 : 0; if (step && player.tracks[0]) { e.preventDefault(); seek(player.tracks[0].currentTime + step); } };
+    row.append(el('span', 'lb-pt'), track, el('span', 'lb-pt'));
+    return row;
+  }
   function dropPlayer() { stopPlayer(); for (const u of player.urls) URL.revokeObjectURL(u); Object.assign(player, {id: null, tracks: [], urls: [], segs: []}); }
   async function loadPlayer(id) {
     if (player.id === id) return player.tracks.length > 0;
@@ -324,8 +363,9 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
     if (player.id !== id) return false;
     player.tracks = [app, mic].filter(Boolean);
     if (app) {
-      app.onended = stopPlayer;
-      app.ontimeupdate = () => { if (!player.at || app.paused) return; const t = app.currentTime; let at = player.at; for (const s of player.segs) { if (s.start <= t + 0.05) at = s.id; else break; } if (at !== player.at) markPlaying(at); };
+      app.onended = () => { stopPlayer(); paintPlayer(); };
+      app.onplay = app.onpause = app.onseeked = paintPlayer;
+      app.ontimeupdate = () => { paintPlayer(); if (!player.at || app.paused) return; const t = app.currentTime; let at = player.at; for (const s of player.segs) { if (s.start <= t + 0.05) at = s.id; else break; } if (at !== player.at) markPlaying(at); };
     }
     return !!app;
   }
@@ -352,7 +392,8 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
     if (player.id === id && player.tracks[0] && !player.tracks[0].paused) { stopPlayer(); return; }
     stopPlayer();
     if (!await loadPlayer(id)) return;
-    for (const a of player.tracks) { a.currentTime = 0; a.play().catch(() => {}); }
+    const from = player.tracks[0].ended ? 0 : player.tracks[0].currentTime;
+    for (const a of player.tracks) { a.currentTime = from; a.play().catch(() => {}); }
   }
   const installed = id => (mt.ai?.parts || []).some(p => p.part.id === id && p.installed);
   function aiPick(group) { const parts = mt.ai?.parts || []; const want = mt.ai?.selected?.[group] || mt.ai?.recommend?.[group]; const got = parts.filter(p => p.part.group === group && p.part.kind === 'model' && p.installed && p.ready !== false); return (got.find(p => p.part.id === want) || got[0])?.part.id; }
@@ -381,7 +422,7 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
     else if (!sum && t && cloud?.ready) { const b = button('lb-primary', null, () => cloudSummary(it)); b.append(icon('spark'), el('span', '', 'Summarize with ' + cloud.label)); head.append(b); }
     const shareBtn = button('lb-ghost', null, () => { mt.sharing = {parts: new Set(['audio', ...(sum ? ['summary'] : [])]), lock: false, pass: '', show: false, saved: null, busy: false}; dropPlayer(); drawDetail(); });
     shareBtn.append(icon('share'), el('span', '', 'Share'));
-    head.append(shareBtn, iconButton('play', 'Play', () => playAll(it.meta.id)), iconButton('more', 'More', e => menu(e.currentTarget, [
+    head.append(shareBtn, iconButton('play', 'Play', () => playAll(it.meta.id), 'lb-playbtn'), iconButton('more', 'More', e => menu(e.currentTarget, [
       // The menu follows the open tab: copy, save and redo the summary or the transcript, not both.
       ...(onSummary ? [{label: 'Copy summary', run: () => invoke('ai_copy_summary', {id: it.meta.id}).then(() => toast('Copied')).catch(showError)}, aiChat,
         {label: 'Save as Markdown', run: () => exportSummary(it, 'md')}, null,
@@ -394,7 +435,7 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
         ...((installed('speech-engine') || installed('whisper-engine')) ? [{label: 'Transcribe again', run: () => runAi('ai_transcribe', {id: it.meta.id, model: aiPick('transcript'), language: 'default', mode: 'balanced'})}] : []), null] : []),
       {label: 'Delete', danger: true, run: () => invoke('meeting_delete', {id: it.meta.id}).then(() => { toast('Deleted'); mt.open = null; setTall(false); loadMeetings(); }).catch(showError)},
     ])));
-    page.append(head);
+    page.append(head, progress());
     if (it.meta.note) page.append(el('div', 'lb-hint', it.meta.note));
     if (t && sum) {
       const seg = el('div', 'fx-segs lb-switch');
@@ -407,6 +448,7 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
     else if (mt.view === 'summary' && sum) body.append(summaryView(sum, t, mt.detail.summary.cloud));
     else body.append(transcriptView(it, t));
     page.append(body);
+    paintPlayer();
   }
   // New cards fade up, kept ones glide to their place, removed ones fade where they were.
   function moveCards(stack, was) {
@@ -613,6 +655,10 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
   listen('meeting-history', () => { if (current === 'meeting') loadMeetings(); });
   listen('ai-job', e => { if (mt.ai) mt.ai.job = e.payload; if (current === 'meeting' && mt.open) drawDetail(); });
 
+  // ================= Teleprompter: its own tab, a tall panel (the editor, the tags and the scripts need the room)
+  const prompter = createPrompter({invoke, menu});
+  $('prompter').replaceChildren(prompter.root);
+
   // ================= tabs
   let ticker = 0;
   function entered(name) {
@@ -623,6 +669,7 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
     if (name !== 'agents') showRecapOn(false);
     clearInterval(ticker); closeMenu(); livePoll(false);
     if (name === 'agents') { ai.enter(); loadAgents().then(() => ai.checkRecap()); }
+    if (name === 'prompter') prompter.enter();
     if (name === 'meeting') { mt.open = null; mt.sharing = null; remindFor(null); tall = false; loadMeetings(); scanMeetings(); livePoll(true); ticker = setInterval(() => { if (!mt.open && !live()) scanMeetings(); }, 8000); }
   }
   loadAgents();

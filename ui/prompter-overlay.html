@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="prompter-overlay.css"><title>Sora prompter</title><script src="no-tooltips.js"></script></head>
+<body><main id="dock" aria-label="Teleprompter">
+  <div class="bar"><div class="g"><button id="toggle" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5.5h2.6v13H8zM13.4 5.5H16v13h-2.6z"/></svg></button><button id="restart" type="button" aria-label="Restart"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.2-5.1M5 4.5v4h4"/></svg></button><button id="close" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="g r"><button id="slower" type="button" aria-label="Slower"><svg viewBox="0 0 24 24"><path d="M6.5 12h11"/></svg></button><b id="wpm">156 wpm</b><button id="faster" type="button" aria-label="Faster"><svg viewBox="0 0 24 24"><path d="M6.5 12h11M12 6.5v11"/></svg></button><b id="left">0:00</b></div></div>
+  <i class="mk" id="mk" aria-hidden="true"></i>
+  <div class="v" id="view"><div class="scroll" id="scroll"></div><div class="win" id="win" hidden><div class="sl" id="sl"></div></div></div>
+</main><script type="module" src="prompter-overlay.js"></script></body></html>

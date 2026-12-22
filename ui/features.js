@@ -451,8 +451,8 @@ export function initFeatures({ invoke, listen, $, icon, toast, showError, notch,
     const box = $('hs-list').querySelector('.hs-reply input');
     if (box && !chat.sending) { box.focus({ preventScroll: true }); box.setSelectionRange(box.value.length, box.value.length); }
   }
-  // A linked WhatsApp chat (whatsapp.rs) or a Telegram one (telegram.rs) is answered here: a click on its notice, or
-  // Reply on its card, opens the box. The key says which: "wa:<chat>" or "tg:<chat>".
+  // A linked WhatsApp chat (whatsapp.rs) is answered here: a click on its notice, or
+  // Reply on its card, opens the box. The key says which chat: "wa:<chat>".
   function openReply(key) {
     if (chat.replyTo !== key) { chat.draft = ''; chat.replyError = ''; }
     Object.assign(chat, { cat: 'social', app: 'all', q: '', replyTo: key }); $('hs-search').value = '';
@@ -472,7 +472,7 @@ export function initFeatures({ invoke, listen, $, icon, toast, showError, notch,
     const key = chat.replyTo;
     chat.sending = true; chat.replyError = ''; drawHistory();
     // Another chat's box may be opened while this one sends: the result stays with the chat it was sent to.
-    try { await invoke(key.startsWith('tg:') ? 'tg_send' : 'wa_send', { chat: key.slice(3), text }); if (chat.replyTo === key) { chat.draft = ''; chat.replyTo = ''; } toast('Sent'); }
+    try { await invoke('wa_send', { chat: key.slice(3), text }); if (chat.replyTo === key) { chat.draft = ''; chat.replyTo = ''; } toast('Sent'); }
     catch (e) { const why = String(e?.message || e || 'Not sent.'); if (chat.replyTo === key) chat.replyError = why; else showError(why); }
     chat.sending = false; drawHistory();
   }
@@ -519,7 +519,7 @@ export function initFeatures({ invoke, listen, $, icon, toast, showError, notch,
       if (g.items.length > 1) head.append(el('span', 'hs-count', String(g.items.length)));
       head.append(el('time', '', ago(g.items[0].at)));
       // Only the newest card of a chat gets the Reply button and box.
-      const key = g.items.find(m => /^(wa|tg):/.test(m.reply || ''))?.reply, replies = !!key && !answerable.has(key);
+      const key = g.items.find(m => /^wa:/.test(m.reply || ''))?.reply, replies = !!key && !answerable.has(key);
       if (key) answerable.add(key);
       if (replies && chat.replyTo !== key) { const r = el('button', 'hs-replyto', 'Reply'); r.type = 'button'; r.onclick = () => openReply(key); head.append(r); }
       if (many) {

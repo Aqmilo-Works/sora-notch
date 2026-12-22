@@ -1,4 +1,4 @@
-//! The user's data on disk only encrypted (chat history, Telegram's database key): AES-256-GCM with a random 32-byte
+//! The user's data on disk only encrypted (chat history and the like): AES-256-GCM with a random 32-byte
 //! key per kind of data. That key is stored only sealed by Windows for this user (DPAPI) together with Sora's own
 //! entropy, so the files open on this PC under this Windows account and nowhere else: a copied file, another account,
 //! or a generic stealer that unseals DPAPI blobs without Sora's entropy gets nothing readable. Code that runs as this

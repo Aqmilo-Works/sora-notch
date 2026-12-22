@@ -51,6 +51,10 @@ fn playtimes(text: &str) -> std::collections::HashMap<u32, u32> {
     out
 }
 
+/// An installed game's name.
+#[cfg(win)]
+pub(crate) fn name_of(id: u32) -> Option<String> { installed().into_iter().find(|g| g.id == id).map(|g| g.name) }
+
 /// Installed games, last played first (never played ones by name).
 fn installed() -> Vec<Game> {
     let Some(root) = steam_dir() else { return vec![] };

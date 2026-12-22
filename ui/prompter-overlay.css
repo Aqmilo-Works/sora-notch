@@ -1,0 +1,34 @@
+/* The teleprompter window under the camera: a wide flat black panel just under the notch, laid out like Avocado's: the
+   script flows through it, what was read greys out, titles carry a round mark, cues are small tags, and the buttons are always on top. The text uses the same monospace font as the script is typed in. Sizes come from the panel (--fs, --lh). */
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;font-family:Inter,'Segoe UI',sans-serif}
+button{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;cursor:pointer}
+#dock{--fs:17px;--lh:30px;position:absolute;inset:0;background:#000;border-radius:26px;animation:drop .35s cubic-bezier(.3,.7,.2,1);cursor:grab;transition:opacity .2s}
+@keyframes drop{from{transform:translateY(-14px) scale(.96);opacity:0}}
+/* the control bar is always there (as in Droppy): pause, restart and close on the left, speed in words per minute and the time left on the right */
+.bar{position:absolute;z-index:1;left:12px;right:16px;top:8px;height:32px;display:flex;align-items:center;justify-content:space-between}
+.g{display:flex;align-items:center;gap:2px}.g.r{gap:4px}
+.bar button{width:32px;height:30px;display:grid;place-items:center;border-radius:15px;color:#a1a1a6;background:#ffffff0f}
+.bar .g.r button{width:26px;height:26px;border-radius:13px}
+.bar button:hover{background:#ffffff1f;color:#fff}
+.bar svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.bar #toggle svg.on{fill:currentColor;stroke:none}
+.bar b{font:600 11.5px/1 'Cascadia Mono',Consolas,monospace;color:#a1a1a6;min-width:62px;text-align:center}
+.bar #left{min-width:36px;text-align:right;color:#4f9dff;margin-left:6px}
+/* the marker at the line being read */
+.mk{position:absolute;z-index:1;left:15px;width:0;height:0;border-left:7px solid #4f9dff;border-top:5px solid transparent;border-bottom:5px solid transparent;
+  top:calc(46px + (100% - 60px) * .4 + var(--lh) / 2 - 5px)}
+#dock.lines .mk{top:calc(46px + (100% - 60px) / 2 - 5px)}
+.v{position:absolute;left:34px;right:34px;top:46px;bottom:14px;overflow:hidden;-webkit-mask:linear-gradient(transparent,#000 18%,#000 78%,transparent);
+  font:600 var(--fs)/var(--lh) 'Cascadia Mono',Consolas,'Courier New',monospace;text-align:center;color:#f4f4f6}
+.v.mirror{transform:scaleX(-1)}
+.scroll{position:absolute;left:0;right:0;top:0;will-change:transform}.scroll p{margin:0 0 calc(var(--lh) * .4)}
+.scroll[hidden],.win[hidden]{display:none}
+.win{position:absolute;left:0;right:0;top:50%;height:calc(var(--lh) * 3);margin-top:calc(var(--lh) * -1.5);overflow:hidden}
+.sl{position:relative;transition:transform .55s cubic-bezier(.3,.7,.2,1)}.sl p{margin:0}
+h6{margin:0;height:var(--lh);font:600 calc(var(--fs) - 1px)/var(--lh) Inter,'Segoe UI',sans-serif;color:#f4f4f6}
+/* As in the panel (prompter.css): read words dim, cues as tags, titles with a round mark. */
+.v span{transition:color .4s}.v span.rd{color:#5c5c61}
+.v em{display:inline-block;font:600 11px/1 Inter,'Segoe UI',sans-serif;font-style:normal;letter-spacing:.02em;color:#8e8e93;background:#ffffff14;border-radius:6px;padding:3px 6px;vertical-align:.25em}
+.v h6::before{content:'#';display:inline-grid;place-items:center;width:16px;height:16px;margin-right:8px;border-radius:50%;background:#4f9dff;color:#000;font:700 10px/16px Inter,'Segoe UI',sans-serif;vertical-align:.1em}
+.scroll h6{margin-top:calc(var(--lh) * .3)}
+@media (prefers-reduced-motion:reduce){#dock{animation:none}.sl{transition:none}}

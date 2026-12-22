@@ -35,31 +35,29 @@
         <div class="group"><div class="row" data-find="quit exit close app"><span class="row-text"><strong>Quit Sora</strong><small>Closes Sora completely</small></span><button id="quit-button" class="button" type="button">Quit</button></div>
           <div class="row" id="uninstall-row" hidden data-find="uninstall remove delete data reset"><span class="row-text"><strong>Uninstall Sora</strong><small>Deletes Sora and everything it saved</small></span><button id="uninstall-button" class="button danger" type="button">Uninstall</button></div></div>
       </div>
-      <div class="panel" id="panel-notch" data-title="Notch" data-sub="Shortcut, placement and behavior.">
+      <div class="panel" id="panel-notch" data-title="Notch" data-sub="Shortcut, behavior and appearance.">
         <div class="group"><div class="row" data-find="open sora shortcut hotkey key"><span class="row-text"><strong>Shortcut</strong><small>Show or hide the notch</small></span><button id="shortcut-record" class="keys" type="button" aria-label="Record shortcut" disabled>Ctrl+Alt+Space</button></div></div>
-        <h2 class="group-title">Placement</h2>
-        <div class="group">
-          <div class="row" data-find="notch position left center right top"><span class="row-text"><strong>Position</strong></span><span class="seg" id="position-seg" role="group" aria-label="Position"><button type="button" data-v="left">Left</button><button type="button" data-v="center">Center</button><button type="button" data-v="right">Right</button></span></div>
-          <div class="row" id="display-row" data-find="display monitor screen"><span class="row-text"><strong>Display</strong></span><span class="seg" id="display-seg" role="group" aria-label="Display"></span></div>
-          <div class="row" data-find="notch size minimize maximize small large"><span class="row-text"><strong>Size</strong></span><span class="range" id="size-range"><input id="size-input" type="range" min="0" max="100" step="1" aria-label="Size"><output id="size-out" for="size-input">100%</output></span></div>
-        </div>
         <h2 class="group-title">Behavior</h2>
         <div class="group">
           <label class="row" data-find="hide when maximized fullscreen"><span class="row-text"><strong>Hide when maximized</strong></span><input id="maximize-toggle" class="switch" type="checkbox" role="switch" aria-label="Hide when maximized" disabled></label>
           <label class="row" data-find="top bump edge handle"><span class="row-text"><strong>Top bump</strong><small>A small bump stays at the top while hidden. Click it to open.</small></span><input id="edge-toggle" class="switch" type="checkbox" role="switch" aria-label="Top bump" disabled></label>
           <div class="row" data-find="game mode"><span class="row-text"><strong>Game Mode</strong><small>Hide Sora during games</small></span><span class="seg" id="game-mode-seg" role="group" aria-label="Game Mode"><button type="button" data-v="off">Off</button><button type="button" data-v="auto">Auto</button><button type="button" data-v="always">Always</button></span></div>
         </div>
+        <h2 class="group-title" id="look-title">Appearance</h2>
+        <div class="group" id="look-group">
+          <div class="row" data-find="notch position left center right top"><span class="row-text"><strong>Position</strong></span><span class="seg" id="position-seg" role="group" aria-label="Position"><button type="button" data-v="left">Left</button><button type="button" data-v="center">Center</button><button type="button" data-v="right">Right</button></span></div>
+          <div class="row" id="display-row" data-find="display monitor screen"><span class="row-text"><strong>Display</strong></span><span class="seg" id="display-seg" role="group" aria-label="Display"></span></div>
+          <div class="row" data-find="notch size minimize maximize small large"><span class="row-text"><strong>Notch size</strong><small>While closed</small></span><span class="range" id="size-range"><input id="size-input" type="range" min="0" max="100" step="1" aria-label="Notch size"><output id="size-out" for="size-input">100%</output></span></div>
+          <div class="row" data-find="panel size open notch small large"><span class="row-text"><strong>Panel size</strong><small>While open</small></span><span class="range" id="panel-size-range"><input id="panel-size-input" type="range" min="0" max="100" step="1" aria-label="Panel size"><output id="panel-size-out" for="panel-size-input">100%</output></span></div>
+          <div class="row" data-find="notification size reminder chat card small large"><span class="row-text"><strong>Notification size</strong><small>Chat cards and reminders</small></span><span class="range" id="notice-size-range"><input id="notice-size-input" type="range" min="0" max="100" step="1" aria-label="Notification size"><output id="notice-size-out" for="notice-size-input">100%</output></span></div>
+          <div class="row head-row" data-find="mascot head shape circle square face"><span class="row-text"><strong>Head</strong></span><span class="picks heads" id="mascot-head" role="group" aria-label="Head"><button type="button" data-v="circle" aria-label="Circle"><svg viewBox="0 0 160 60" aria-hidden="true"><path d="M26 0h108v34a14 14 0 0 1-14 14H40a14 14 0 0 1-14-14Z" fill="#000"/><circle cx="80" cy="24.5" r="18" fill="#3a3a41"/><rect x="70.6" y="18.5" width="7" height="12" rx="3.2" fill="#fff"/><rect x="82.4" y="18.5" width="7" height="12" rx="3.2" fill="#fff"/></svg><span>Circle</span></button><button type="button" data-v="square" aria-label="Square"><svg viewBox="0 0 160 60" aria-hidden="true"><path d="M26 0h108v34a14 14 0 0 1-14 14H40a14 14 0 0 1-14-14Z" fill="#000"/><rect x="61" y="7" width="38" height="35" rx="12" fill="#3a3a41"/><rect x="70.6" y="18.5" width="7" height="12" rx="3.2" fill="#fff"/><rect x="82.4" y="18.5" width="7" height="12" rx="3.2" fill="#fff"/></svg><span>Square</span></button></span></div>
+          <div class="row" data-find="mascot sleep asleep idle away"><span class="row-text"><strong>Falls asleep</strong><small>When the PC is not used for</small></span><span class="seg" id="mascot-sleep" role="group" aria-label="Falls asleep"><button type="button" data-v="1">1 min</button><button type="button" data-v="3">3 min</button><button type="button" data-v="10">10 min</button><button type="button" data-v="0">Never</button></span></div>
+        </div>
         <p id="desktop-status" class="status" role="status"></p>
       </div>
       <div class="panel" id="panel-agent" data-title="AI Agent" data-sub="Coding agents in the notch. You approve every action.">
         <div class="group"><label class="row" data-find="ai agent agents claude codex gemini notifications approvals"><span class="row-text"><strong>AI Agent</strong></span><input id="lab-agents" class="switch" type="checkbox" role="switch" aria-label="AI Agent"></label></div>
         <div id="labs-agents" hidden>
-          <h2 class="group-title">Alerts</h2>
-          <div class="group">
-            <label class="row" data-find="agent sounds finish approval"><span class="row-text"><strong>Sounds</strong></span><input id="agent-sounds" class="switch" type="checkbox" role="switch" aria-label="Sounds"></label>
-            <label class="row" data-find="weekly recap agents"><span class="row-text"><strong>Weekly recap</strong></span><input id="agent-recap" class="switch" type="checkbox" role="switch" aria-label="Weekly recap"></label>
-            <label class="row" data-find="plan usage limits claude codex"><span class="row-text"><strong>Plan usage</strong></span><input id="agent-usage" class="switch" type="checkbox" role="switch" aria-label="Plan usage"></label>
-          </div>
           <h2 class="group-title">Connect</h2>
           <div class="group" id="agent-rows">
             <div class="row" data-find="claude code claude-code"><span class="row-text"><strong>Claude Code</strong></span><span class="agent-act"><i class="agent-dot" data-agent="claude-code"></i><button class="button" type="button" data-agent="claude-code">Connect</button></span></div>
@@ -82,6 +80,12 @@
             </div>
           </div>
           <p id="agent-status" class="status" role="status"></p>
+          <h2 class="group-title">Alerts</h2>
+          <div class="group">
+            <label class="row" data-find="agent sounds finish approval"><span class="row-text"><strong>Sounds</strong></span><input id="agent-sounds" class="switch" type="checkbox" role="switch" aria-label="Sounds"></label>
+            <label class="row" data-find="weekly recap agents"><span class="row-text"><strong>Weekly recap</strong></span><input id="agent-recap" class="switch" type="checkbox" role="switch" aria-label="Weekly recap"></label>
+            <label class="row" data-find="plan usage limits claude codex"><span class="row-text"><strong>Plan usage</strong></span><input id="agent-usage" class="switch" type="checkbox" role="switch" aria-label="Plan usage"></label>
+          </div>
         </div>
       </div>
       <div class="panel" id="panel-meeting" data-title="Meeting" data-sub="Record, transcribe and summarize meetings." data-advanced>
@@ -90,23 +94,7 @@
           <div id="meeting-source-row" class="row" data-find="meeting ai local cloud source" hidden><span class="row-text"><strong>Meeting AI</strong><small id="meeting-source-note" role="status">Set up a transcript model or Cloud AI.</small></span><span id="meeting-source" class="seg" role="group" aria-label="Meeting AI" aria-describedby="meeting-source-note"><button type="button" data-v="local" disabled>Local</button><button type="button" data-v="cloud" disabled>Cloud</button></span></div>
         </div>
         <div id="labs-meeting" hidden>
-          <h2 class="group-title">Recording</h2>
-          <div class="group">
-            <div class="row" data-find="recordings folder"><span class="row-text"><strong>Save to</strong><small id="meeting-folder">Documents\Sora Recordings</small></span><button class="button" type="button" id="meeting-folder-pick">Change</button></div>
-            <div class="row" data-find="transcript language indonesian english auto"><span class="row-text"><strong>Transcript language</strong><small>Picking one is more accurate than Auto.</small></span><span class="seg" id="meeting-lang-seg" role="group" aria-label="Transcript language"><button type="button" data-v="auto">Auto</button><button type="button" data-v="id">Indonesian</button><button type="button" data-v="en">English</button></span></div>
-          </div>
           <section id="meeting-bundles" hidden><h2 class="group-title">Meeting packages</h2><div class="pkgs" id="pkgs-bundles" data-find="meeting lite pro qwen offline"></div></section>
-          <details id="meeting-individual" hidden>
-            <summary id="individual-models-title">Individual Models</summary>
-            <div class="individual-head">
-              <div class="seg" id="individual-model-switch" role="group" aria-labelledby="individual-models-title">
-                <button type="button" class="on" data-v="transcript" aria-pressed="true" aria-controls="individual-asr">Transcript</button>
-                <button type="button" data-v="summary" aria-pressed="false" aria-controls="individual-summary">Summary</button>
-              </div>
-            </div>
-            <div id="individual-asr" class="pkgs"></div>
-            <div id="individual-summary" class="pkgs" hidden></div>
-          </details>
           <section id="meeting-legacy" hidden>
           <h2 class="group-title">Transcript</h2>
           <div class="pkgs" id="pkgs" data-find="meeting transcript package lite balanced powerful whisper offline download"></div>
@@ -166,19 +154,21 @@
             </details>
             </div>
           </section>
+          <h2 class="group-title">Recording</h2>
+          <div class="group">
+            <div class="row" data-find="recordings folder"><span class="row-text"><strong>Save to</strong><small id="meeting-folder">Documents\Sora Recordings</small></span><button class="button" type="button" id="meeting-folder-pick">Change</button></div>
+            <div class="row" data-find="transcript language indonesian english auto"><span class="row-text"><strong>Transcript language</strong><small>Picking one is more accurate than Auto.</small></span><span class="seg" id="meeting-lang-seg" role="group" aria-label="Transcript language"><button type="button" data-v="auto">Auto</button><button type="button" data-v="id">Indonesian</button><button type="button" data-v="en">English</button></span></div>
+          </div>
         </div>
       </div>
       <div class="panel" id="panel-chats" data-title="Chat" data-sub="Reply to messages right from the notch." data-advanced>
         <div class="chat-split">
-          <div class="group"><label class="row" data-find="hide message text privacy chat preview whatsapp telegram"><span class="row-text"><strong>Hide message text</strong><small>Chat cards say only what was sent, like "Sent a photo"</small></span><input id="hide-chat-toggle" class="switch" type="checkbox" role="switch" aria-label="Hide message text" disabled></label>
+          <div class="group"><label class="row" data-find="hide message text privacy chat preview whatsapp"><span class="row-text"><strong>Hide message text</strong><small>Chat cards say only what was sent, like "Sent a photo"</small></span><input id="hide-chat-toggle" class="switch" type="checkbox" role="switch" aria-label="Hide message text" disabled></label>
             <div class="row" data-find="keep chat history days notch privacy delete"><span class="row-text"><strong>Keep chat history</strong><small>Older messages are deleted from the History tab</small></span><span class="seg" id="history-seg" role="group" aria-label="Keep chat history"><button type="button" data-v="7">7 days</button><button type="button" data-v="30">30 days</button><button type="button" data-v="90">90 days</button></span></div></div>
-          <div class="chat-apps" id="chat-apps" role="tablist" aria-label="Chat apps">
-            <button class="chat-app on" type="button" role="tab" data-app="whatsapp" aria-selected="true"><span class="chat-logo" data-mark="WhatsApp"></span><span class="chat-name"><b>WhatsApp</b><small id="ca-whatsapp">Off</small></span></button>
-            <button class="chat-app" type="button" role="tab" data-app="telegram" aria-selected="false"><span class="chat-logo" data-mark="Telegram"></span><span class="chat-name"><b>Telegram</b><small id="ca-telegram">Off</small></span></button>
-          </div>
-          <div class="chat-pane">
-            <section class="chat-sec on" id="chat-whatsapp" role="tabpanel" aria-label="WhatsApp">
-              <div class="group"><label class="row" data-find="whatsapp reply quick reply messages linked device"><span class="row-text"><strong>WhatsApp replies</strong><small>Answer WhatsApp messages from the notch.</small></span><input id="lab-whatsapp" class="switch" type="checkbox" role="switch" aria-label="WhatsApp replies"></label></div>
+          <div>
+            <button class="fold-btn" type="button" data-fold="chat-more" aria-expanded="false">Advanced settings</button>
+            <div class="fold" id="chat-more">
+              <div class="group"><label class="row" data-find="whatsapp reply quick reply messages linked device"><span class="chat-logo" data-mark="WhatsApp"></span><span class="row-text"><strong>WhatsApp replies</strong><small>Answer WhatsApp messages from the notch.</small></span><input id="lab-whatsapp" class="switch" type="checkbox" role="switch" aria-label="WhatsApp replies"></label></div>
               <div id="labs-whatsapp" hidden>
                 <div class="group labs-gap">
                   <div class="row" data-find="whatsapp account link unlink linked devices"><span class="row-text"><strong>Account</strong><small id="wa-status">Not linked</small></span><button class="button" type="button" id="wa-link">Link</button></div>
@@ -187,20 +177,7 @@
                 <div class="wa-qr" id="wa-qr" hidden><canvas id="wa-code" width="480" height="480" role="img" aria-label="QR code to link WhatsApp"></canvas><p>On your phone open WhatsApp, then Settings, Linked devices, Link a device, and scan this code.</p></div>
                 <p id="wa-error" class="status" role="status"></p>
               </div>
-            </section>
-            <section class="chat-sec" id="chat-telegram" role="tabpanel" aria-label="Telegram">
-              <div class="group"><label class="row" data-find="telegram reply quick reply messages tdlib"><span class="row-text"><strong>Telegram replies</strong><small>Answer Telegram messages from the notch.</small></span><input id="lab-telegram" class="switch" type="checkbox" role="switch" aria-label="Telegram replies"></label></div>
-              <div id="labs-telegram" hidden>
-                <div class="group labs-gap">
-                  <div class="row" data-find="telegram account sign in sign out"><span class="row-text"><strong>Account</strong><small id="tg-status">Not signed in</small></span><button class="button" type="button" id="tg-out" hidden>Sign out</button></div>
-                </div>
-                <form class="tg-login" id="tg-login" hidden autocomplete="off">
-                  <label class="tg-field" for="tg-input"><span id="tg-label">Phone number</span><input id="tg-input" type="text" spellcheck="false" autocomplete="off"></label>
-                  <button class="button primary" type="submit" id="tg-next">Next</button>
-                </form>
-                <p id="tg-error" class="status" role="status"></p>
-              </div>
-            </section>
+            </div>
           </div>
         </div>
       </div>

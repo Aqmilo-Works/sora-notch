@@ -84,6 +84,22 @@ fn image_pdf(width: u32, height: u32, jpeg: &[u8]) -> Vec<u8> {
     pdf.finish()
 }
 
+/// The text of a Word or PDF file, for the teleprompter script.
+pub(crate) fn script_text(source: &Path) -> AppResult<String> {
+    match source.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("docx") => {
+            let temp = tempfile::NamedTempFile::new().map_err(err)?;
+            documents::docx_text(source, temp.path(), &|_, _| {})?;
+            fs::read_to_string(temp.path()).map_err(err)
+        }
+        #[cfg(win)]
+        Some("pdf") => documents::pdf_text(source),
+        #[cfg(not(win))]
+        Some("pdf") => Err("PDF import is not available on this system yet.".into()),
+        _ => Err("Use a Word (.docx) or PDF file.".into()),
+    }
+}
+
 type Progress<'a> = &'a dyn Fn(u8, &str);
 fn write_image_pdf(cache: &Path, source: &Path, output: &Path, progress:Progress<'_>) -> AppResult<()> {
     let mut jpeg = tempfile::tempfile_in(output.parent().ok_or("No output folder")?).map_err(err)?;

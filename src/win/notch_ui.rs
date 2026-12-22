@@ -1,8 +1,8 @@
 //! The notch, drawn natively (Win32 layered window + Direct2D), so no WebView runs while the notch is closed:
 //! the notch shape with its inverted top corners, one spring that morphs the mini notch into the panel and back
 //! (width, height and corners move together), the edge-handle capsule it shrinks into while Sora is hidden, sliding in
-//! and out of view, and the mascot's face rig (a port of ui/mascot.js: springs, blink, attention, the listening dance with
-//! its music notes, the one-eye wink of the start-up greeting).
+//! and out of view. The mascot in it: mascot.rs (how it moves), mood.rs (how it feels), senses.rs (what it notices) and
+//! mascot_draw.rs.
 //! Home, Music and Tray are the web page in panel mode, in a WebView window that exists only while the panel is open
 //! (created on open, destroyed on close). The focus timer's deadline lives here, so it chimes while the page is closed.
 use std::{cell::{Cell, RefCell}, path::PathBuf, sync::{atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering}, Mutex, OnceLock}, time::{Duration, Instant}};
@@ -16,7 +16,14 @@ use windows::{core::w, Foundation::Numerics::Matrix3x2,
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, TrySuspendCompletedHandler};
 use wvcore::Interface;
-use crate::draw::{bezier, color, fill_geometry, mul, parse_path, path_geometry, pt, rand, rect, rotate, scale, translate, Spring};
+mod mascot;
+mod mascot_draw;
+mod mood;
+mod senses;
+use mascot::{Look, Mascot};
+use mascot_draw::{Face, Pen};
+pub use senses::weather_seen;
+use crate::draw::{color, fill_geometry, mul, parse_path, path_geometry, pt, rect, scale, translate, Spring};
 
 /// The drawing canvas in notch px (the old CSS px): the widest panel plus the corner wings, before the notch scale.
 const CW: f32 = 744.0;
@@ -25,6 +32,10 @@ const CW: f32 = 744.0;
 /// chat card under Chat history was cut off.
 /// The window itself only covers what is drawn, so the extra height costs nothing while it is empty.
 const CH: f32 = 930.0;
+/// The part of it under the tallest panel, for a notice: it grows when notices are set larger than the panel.
+const NOTICE_ROOM: f32 = CH - PANEL.1 - TALLEST;
+/// The Teleprompter tab: a little taller than the normal panel, shorter than a Home menu (notch px).
+const PROMPTER_TALL: f32 = 96.0;
 /// How much taller the panel grows while one of Home's menus (a control panel) is open.
 const TALL: f32 = 150.0;
 /// The most a view that fits its contents (an agent's question, the Board preview) may grow: 250 more than the menus.
@@ -46,7 +57,7 @@ const CHAT_NAME_Y: f32 = 19.0;
 const CHAT_MSG_Y: f32 = 45.0;
 const CHAT_ROW: f32 = 26.0;
 /// What a chat card says: the name in white, for a group the group's name in grey after it, and the message lines.
-/// A group's lines arrive as "Sam: on my way" (Windows' own group notices, and Sora's WhatsApp and Telegram): the
+/// A group's lines arrive as "Sam: on my way" (Windows' own group notices, and Sora's WhatsApp): the
 /// newest line's sender is the name, and their own lines lose the "Sam: " in front.
 fn chat_words(title: &str, detail: &str) -> (String, Option<String>, Vec<String>) {
     let parts: Vec<&str> = detail.split(MSG_SEP).collect();
@@ -120,7 +131,7 @@ fn looks_like_group(detail: &str) -> bool { group_line(detail).is_some() }
 /// "Sam: on my way" as (sender, words).
 fn group_line(line: &str) -> Option<(&str, &str)> { line.split_once(": ").filter(|(who, _)| !who.trim().is_empty() && who.chars().count() <= 28) }
 /// `label` replaces the kind's name (a chat app's name); `target`: what a click opens; `picture`: the sender's or group's.
-/// A reply typed right in a chat card (WhatsApp, Telegram): sent by whatsapp.rs / telegram.rs, as from Chat history.
+/// A reply typed right in a chat card (WhatsApp): sent by whatsapp.rs, as from Chat history.
 struct ReplyBox { key: String, name: String, text: Vec<char>, caret: usize, high: Option<u16>, sending: bool, sent_at: Option<Instant>, outgoing: String, error: String, typed_at: Option<Instant>, blink: Instant, opened: Instant }
 /// The answer of a reply sent from a card, picked up on the notch's thread (WM_REPLY_DONE).
 static REPLY_DONE: Mutex<Option<Result<(), String>>> = Mutex::new(None);
@@ -148,11 +159,17 @@ pub fn receive_progress() {
     ANIMATING.store(true, Ordering::SeqCst);
     if let Some(h) = hwnd() { unsafe { let _ = PostMessageW(h, WM_NOTICE, WPARAM(0), LPARAM(0)); } }
 }
+impl Notice {
+    fn new(kind: usize, label: &str, title: &str, detail: &str, target: &str, picture: Option<crate::draw::Picture>) -> (Self, std::sync::mpsc::Receiver<()>) {
+        let (done, rx) = std::sync::mpsc::channel();
+        (Self { kind, label: label.into(), title: title.into(), detail: detail.into(), target: target.into(), picture, at: Instant::now(), hold_ms: NOTICE_HOLD, size: CHAT_NOTICE, born: Instant::now(), merged: Instant::now(), from: CHAT_NOTICE, refill: 1.0, done, dropped: String::new(), swapped: false }, rx)
+    }
+}
 pub fn notify(kind: &str, label: &str, title: &str, detail: &str, target: &str, picture: Option<crate::draw::Picture>) -> Option<std::sync::mpsc::Receiver<()>> {
     let h = hwnd().filter(|_| enabled())?;
-    let (done, rx) = std::sync::mpsc::channel();
     let kind = match kind { "event" => 1, "chat" => CHAT, "water" => 3, "alarm" => 4, "agent" => 5, "meeting" => 6, "receive" => RECEIVE, _ => 0 };
-    NOTICE_IN.lock().ok()?.push(Notice { kind, label: label.to_string(), title: title.into(), detail: detail.into(), target: target.into(), picture, at: Instant::now(), hold_ms: NOTICE_HOLD, size: CHAT_NOTICE, born: Instant::now(), merged: Instant::now(), from: CHAT_NOTICE, refill: 1.0, done, dropped: String::new(), swapped: false });
+    let (notice, rx) = Notice::new(kind, label, title, detail, target, picture);
+    NOTICE_IN.lock().ok()?.push(notice);
     unsafe { let _ = PostMessageW(h, WM_NOTICE, WPARAM(0), LPARAM(0)); }
     Some(rx)
 }
@@ -181,11 +198,13 @@ enum Align { Left, Center, Right }
 impl Align { fn parse(s: &str) -> Self { match s { "left" => Self::Left, "right" => Self::Right, _ => Self::Center } } }
 /// Gap (dip) between the screen's side and a left or right notch.
 const SIDE_GAP: f32 = 20.0;
-/// The notch scale for the Size slider (0 smallest, 100 largest); a narrow screen can still shrink it further.
-fn size_scale(size: u32) -> f32 { 0.64 + (0.85 - 0.64) * size.min(100) as f32 / 100.0 }
-/// Centre of the mini notch inside the canvas: the middle, or tucked against the left or right end.
-fn anchor(align: Align) -> f32 {
-    match align { Align::Left => EAR + COMPACT.0 / 2.0, Align::Center => MID, Align::Right => CW - EAR - COMPACT.0 / 2.0 }
+/// The scale for one of the Size sliders (0 smallest, 100 largest); a narrow screen can still shrink it further.
+pub fn size_scale(size: u32) -> f32 { 0.64 + (0.85 - 0.64) * size.min(100) as f32 / 100.0 }
+/// Centre of the mini notch inside the canvas: the middle, or tucked against the left or right end. `n`: how large the
+/// mini notch is drawn on the canvas (Ui::notch).
+fn anchor(align: Align, n: f32) -> f32 {
+    let side = EAR * n.max(1.0) + COMPACT.0 * n / 2.0;
+    match align { Align::Left => side, Align::Center => MID, Align::Right => CW - side }
 }
 /// Centre of a notch `w` wide: its left (or right) edge stays put as it grows, until the panel fills the canvas.
 unsafe extern "system" fn collect_child(h: HWND, l: LPARAM) -> BOOL { (*(l.0 as *mut Vec<HWND>)).push(h); BOOL(1) }
@@ -196,16 +215,22 @@ pub fn capsule_rect() -> Option<(i32, i32, i32, i32)> { CAPSULE_RECT.lock().ok()
 /// The notch as it is on screen now, whatever its state (capsule, mini notch, panel): centre x and bottom y, physical px.
 static NOTCH_GEOM: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 pub fn notch_geometry() -> Option<(i32, i32)> { NOTCH_GEOM.lock().ok().and_then(|g| *g) }
-fn center(align: Align, w: f32) -> f32 { anchor(align).clamp(EAR + w / 2.0, (CW - EAR - w / 2.0).max(EAR + w / 2.0)) }
-/// Notch scale, canvas origin and canvas size (px) on a monitor `m` with `dpi`.
-fn layout(m: RECT, dpi: f32, align: Align, scale: f32) -> (f32, (i32, i32), (i32, i32)) {
+/// Where the top bump's bottom is (centre x, bottom y, physical px), taken while the notch rests closed and kept while it is
+/// hidden: the teleprompter then hangs where it would under the top bump, also when the bump is off.
+static BUMP_GEOM: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+pub fn bump_geometry() -> Option<(i32, i32)> { BUMP_GEOM.lock().ok().and_then(|g| *g) }
+fn center(align: Align, w: f32, n: f32) -> f32 { anchor(align, n).clamp(EAR + w / 2.0, (CW - EAR - w / 2.0).max(EAR + w / 2.0)) }
+/// Canvas scale, how large the mini notch and a notice are drawn on it, canvas origin and canvas size (px) on a monitor
+/// `m` with `dpi`. The canvas has the panel's scale; `scales` are the notch's, the panel's and the notices' (Settings > Notch > Size).
+fn layout(m: RECT, dpi: f32, align: Align, scales: [f32; 3]) -> ([f32; 3], (i32, i32), (i32, i32)) {
     let width_dip = (m.right - m.left) as f32 / dpi;
-    let fit = scale.min((width_dip - 24.0) / CW);
+    let [notch, fit, card] = scales.map(|s| s.min((width_dip - 24.0) / CW));
+    let (notch, card) = (notch / fit, card / fit);
     let k = fit * dpi;
-    let size = ((CW * k).ceil() as i32, (CH * k).ceil() as i32);
+    let size = ((CW * k).ceil() as i32, ((CH + NOTICE_ROOM * (card - 1.0).max(0.0)) * k).ceil() as i32);
     let gap = (SIDE_GAP * dpi) as i32;
     let x = match align { Align::Left => m.left + gap, Align::Center => m.left + (m.right - m.left - size.0) / 2, Align::Right => m.right - size.0 - gap };
-    (fit, (x.clamp(m.left, (m.right - size.0).max(m.left)), m.top), size)
+    ([fit, notch, card], (x.clamp(m.left, (m.right - size.0).max(m.left)), m.top), size)
 }
 /// Monitors as (id, label, bounds). The id is the device name; the primary one is also known as "primary".
 pub fn monitors() -> Vec<(String, String, bool)> {
@@ -271,8 +296,7 @@ const WM_REDRAW: u32 = WM_APP + 30;
 /// Another app's window came to the front (wParam: its HWND).
 const WM_FOREGROUND: u32 = WM_APP + 32;
 
-const NO_PREVIEW: u32 = u32::MAX;
-static PREVIEW: AtomicU32 = AtomicU32::new(NO_PREVIEW);
+
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const T_OUTSIDE: usize = 1;
 const T_TIMER: usize = 4;
@@ -295,7 +319,6 @@ const T_NOTICE: usize = 8;
 
 static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
 static ANIMATING: AtomicBool = AtomicBool::new(false);
-static PLAYING: AtomicBool = AtomicBool::new(false);
 /// The panel page has loaded (it may still be hidden), and it is on screen.
 static PAGE_READY: AtomicBool = AtomicBool::new(false);
 static PAGE_SHOWN: AtomicBool = AtomicBool::new(false);
@@ -332,10 +355,36 @@ pub fn drag_hint(on: bool) { post(WM_HINT, on as usize) }
 pub fn show_send() { post(WM_SEND, 0) }
 pub fn show_agents() { post(WM_AGENTS, 0) }
 
-/// Settings changed the notch's position, display or size.
-pub fn relayout() { PREVIEW.store(NO_PREVIEW, Ordering::SeqCst); post(WM_RELAYOUT, 0) }
-/// While the Size slider is dragged: the notch follows it (None: back to the saved size). Nothing is saved here.
-pub fn preview_size(size: Option<u32>) { PREVIEW.store(size.map_or(NO_PREVIEW, |s| s.min(100)), Ordering::SeqCst); post(WM_RESIZE, 0) }
+/// Settings changed the notch's position, display or one of the sizes.
+pub fn relayout() { post(WM_RELAYOUT, 0) }
+const NO_PREVIEW: u32 = u32::MAX;
+/// The size being dragged in Settings: the notch's, the panel's, the notices'.
+static PREVIEW: [AtomicU32; 3] = [AtomicU32::new(NO_PREVIEW), AtomicU32::new(NO_PREVIEW), AtomicU32::new(NO_PREVIEW)];
+/// While a Size slider is held: its part (0 notch, 1 panel, 2 notices) shows that size, for as long as it is held
+/// (None: let go, back to the saved size). Nothing is saved here.
+pub fn preview_size(part: usize, size: Option<u32>) {
+    let Some(p) = PREVIEW.get(part) else { return };
+    p.store(size.map_or(NO_PREVIEW, |s| s.min(100)), Ordering::SeqCst);
+    post(WM_RESIZE, part)
+}
+fn previewing(part: usize) -> bool { PREVIEW[part].load(Ordering::SeqCst) != NO_PREVIEW }
+/// The Home tab as grey blocks (left, top, width, height, corner) in panel px, as ui/index.html lays it out with the
+/// default widgets: what the panel's outline shows while its size is dragged. The calendar's days and the dial are
+/// drawn beside it (draw_skeleton).
+const HOME: [(f32, f32, f32, f32, f32); 23] = [
+    // The header: the open tab, four others, the three buttons.
+    (18.0, 10.0, 48.0, 33.0, 12.0), (88.0, 17.0, 20.0, 18.0, 6.0), (142.0, 17.0, 20.0, 18.0, 6.0), (197.0, 17.0, 20.0, 18.0, 6.0), (252.0, 17.0, 20.0, 18.0, 6.0),
+    (609.0, 18.0, 16.0, 16.0, 5.0), (644.0, 18.0, 16.0, 16.0, 5.0), (679.0, 18.0, 16.0, 16.0, 5.0),
+    // Weather: the sun, the place, four small lines, the sky and the temperature.
+    (34.0, 70.0, 42.0, 42.0, 21.0), (145.0, 65.0, 80.0, 12.0, 4.0), (34.0, 144.0, 26.0, 8.0, 3.0), (34.0, 158.0, 20.0, 10.0, 3.0), (34.0, 176.0, 40.0, 8.0, 3.0), (34.0, 190.0, 26.0, 10.0, 3.0),
+    (156.0, 145.0, 69.0, 12.0, 4.0), (121.0, 166.0, 104.0, 34.0, 8.0),
+    // Calendar: the month and its buttons.
+    (265.0, 65.0, 70.0, 12.0, 4.0), (391.0, 61.0, 20.0, 20.0, 10.0), (422.0, 65.0, 33.0, 12.0, 4.0),
+    // Focus: the title, the hourglass, the time, the play button.
+    (495.0, 65.0, 80.0, 12.0, 4.0), (658.0, 58.0, 34.0, 27.0, 8.0), (547.0, 88.0, 88.0, 24.0, 8.0), (574.0, 172.0, 34.0, 34.0, 17.0),
+];
+/// The label (never drawn) of the sample notice for the Notifications size.
+const SAMPLE: &str = "size-sample";
 
 // ---- the panel page (commands from ui/app.js in panel mode)
 /// The tab the panel page shows (as it last said through panel_view).
@@ -365,7 +414,7 @@ pub fn dialog(open: bool) {
     if let Some(page) = APP.get().and_then(|a| a.get_webview_window("panel")) { let _ = page.set_always_on_top(!open); }
 }
 #[tauri::command]
-pub fn panel_view(name: String) { if let Ok(mut t) = CURRENT_TAB.lock() { *t = name.clone(); } post(WM_TAB, match name.as_str() { "music" => 1, "shelf" => 2, "send" => 3, "history" | "meeting-detail" => 4, "agents-question" | "board-preview" | "send-sheet" => 5, n if n.ends_with("-editor") => 4, _ => 0 }) }
+pub fn panel_view(name: String) { if let Ok(mut t) = CURRENT_TAB.lock() { *t = name.clone(); } post(WM_TAB, match name.as_str() { "music" => 1, "shelf" => 2, "send" => 3, "history" | "meeting-detail" => 4, "prompter" => 6, "agents-question" | "board-preview" | "send-sheet" => 5, n if n.ends_with("-editor") => 4, _ => 0 }) }
 /// The page started, changed or paused the focus timer (end in ms since epoch, None when paused or reset).
 #[tauri::command]
 pub fn timer_deadline(end: Option<i64>) { set_deadline(end) }
@@ -386,12 +435,23 @@ pub fn start(app: &tauri::AppHandle) {
         let _ = DEADLINE_FILE.set(file);
     }
     std::thread::spawn(|| unsafe { run_window() });
-    // The mascot dances while music plays: ask Windows' media session now and then.
-    std::thread::spawn(|| loop {
-        let playing = crate::media_read(false).ok().flatten().map_or(false, |m| m.playing);
-        PLAYING.store(playing, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(1500));
-    });
+    senses::start(app.clone());
+}
+
+/// Titles of the visible browser windows, to tell a streaming page from other videos.
+fn browser_titles() -> Vec<String> {
+    unsafe extern "system" fn each(h: HWND, p: LPARAM) -> BOOL {
+        let mut buf = [0u16; 512];
+        if IsWindowVisible(h).as_bool() {
+            let n = GetWindowTextW(h, &mut buf);
+            let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+            if ["Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi", "YouTube Music"].iter().any(|b| title.contains(b)) { (*(p.0 as *mut Vec<String>)).push(title); }
+        }
+        TRUE
+    }
+    let mut titles: Vec<String> = Vec::new();
+    unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut titles as *mut _ as isize)); }
+    titles
 }
 
 /// Gives the sleeping page's memory back to Windows: empties the working set of Sora's own WebView2 processes
@@ -441,132 +501,35 @@ fn chime_wav() -> &'static [u8] {
 }
 fn chime() { unsafe { let _ = PlaySoundW(windows::core::PCWSTR(chime_wav().as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT); } }
 
-// ---------------------------------------------------------------- the mascot (ui/mascot.js, same numbers)
-#[derive(Clone, Copy, Default)]
-struct Face { x: f32, y: f32, roll: f32, sx: f32, sy: f32, open: f32, smile: f32, hum: f32, asym: f32, wink: f32 }
-impl Face {
-    fn rest() -> Self { Self { sx: 1.0, sy: 1.0, open: 1.0, smile: 9.0, ..Default::default() } }
-    fn get(&self, i: usize) -> f32 { [self.x, self.y, self.roll, self.sx, self.sy, self.open, self.smile, self.hum, self.asym, self.wink][i] }
-    fn set(&mut self, i: usize, v: f32) { *[&mut self.x, &mut self.y, &mut self.roll, &mut self.sx, &mut self.sy, &mut self.open, &mut self.smile, &mut self.hum, &mut self.asym, &mut self.wink][i] = v; }
-}
-fn pulse(t: f32, center: f32, width: f32) -> f32 { (-((t - center) / width).powi(2)).exp() }
 fn smooth(v: f32) -> f32 { let v = v.clamp(0.0, 1.0); v * v * (3.0 - 2.0 * v) }
 fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
-struct Note { born: f32, side: f32 }
-/// How long the start-up greeting's wink lasts.
-const WINK: f32 = 3.2;
-struct Mascot {
-    face: Face, vel: Face, clock: f32, blink_at: f32, blink_start: f32, hover: bool, px: f32, py: f32, awake_until: Option<Instant>,
-    notes: Vec<Note>, last_note: f32, note_alpha: f32,
-    /// When the wink started (clock), until when nothing else may move (the greeting), when the pop-in started, and hidden before it.
-    wink_at: Option<f32>, calm_until: f32, pop_at: Option<f32>, hidden: bool,
+/// Settings → Mascot, as the mascot itself takes it.
+fn mascot_look(p: &crate::desktop::Mascot) -> Look {
+    Look { square: p.head == "square" }
 }
-impl Mascot {
-    fn new() -> Self { Self { face: Face::rest(), vel: Face::default(), clock: 0.0, blink_at: 2.8, blink_start: -10.0, hover: false, px: 0.0, py: 0.0, awake_until: None, notes: Vec::new(), last_note: -10.0, note_alpha: 0.0, wink_at: None, calm_until: 0.0, pop_at: None, hidden: true } }
-    fn wink(&mut self) { self.wink_at = Some(self.clock); }
-    /// Only the slow idle motion is playing (no pointer, music, wink or pop-in).
-    fn idle(&self, music: bool) -> bool {
-        !self.hidden && !self.hover && !music && self.awake_until.map_or(true, |t| Instant::now() >= t)
-            && self.wink_at.map_or(true, |s| self.clock - s >= WINK) && self.pop_at.map_or(true, |s| self.clock - s >= 0.6) && self.clock >= self.calm_until
-    }
-    /// Start-up: the mascot pops in and winks; nothing else moves until the greeting is over.
-    fn greet(&mut self) { self.hidden = false; self.pop_at = Some(self.clock); self.calm_until = self.clock + 3.3; self.wink(); }
-    /// Pop-in (scale, y offset, opacity): CSS mascot-pop, .6 s cubic-bezier(.34,1.56,.5,1), opaque at 55%.
-    fn pop(&self) -> (f32, f32, f32) {
-        if self.hidden { return (0.5, 10.0, 0.0); }
-        let Some(at) = self.pop_at else { return (1.0, 0.0, 1.0) };
-        let t = ((self.clock - at) / 0.6).clamp(0.0, 1.0);
-        let e = bezier(0.34, 1.56, 0.5, 1.0, t);
-        (0.5 + 0.5 * e, 10.0 * (1.0 - e), (t / 0.55).min(1.0))
-    }
-    /// One step of the rig; returns the eyelid opening (1 open, 0 closed by a blink).
-    fn step(&mut self, dt: f32, music: bool) -> f32 {
-        let dt = dt.min(0.034);
-        self.clock += dt;
-        let celebration = self.wink_at.map(|s| self.clock - s).filter(|c| *c < WINK);
-        let notifying = celebration.is_some();
-        let calm = notifying || self.clock < self.calm_until;
-        let attentive = !calm && (self.hover || self.awake_until.map_or(false, |t| Instant::now() < t));
-        let listening = music && !attentive && !calm;
-        let t = self.clock % 14.0;
-        self.notes_step(dt, listening);
-        if self.clock > self.blink_at { self.blink_start = self.clock; self.blink_at = self.clock + 3.2 + rand() * 3.8; }
-        let b = self.clock - self.blink_start;
-        let blink = if b < 0.0 || b > 0.26 { 0.0 } else if b < 0.08 { (b / 0.08 * std::f32::consts::FRAC_PI_2).sin() } else if b < 0.115 { 1.0 } else { ((b - 0.115) / 0.145 * std::f32::consts::FRAC_PI_2).cos() };
-        let c = self.clock;
-        let mut target = Face { y: if calm { 0.0 } else { (c * 1.1).sin() * 0.7 }, smile: 8.0, ..Face::rest() };
-        if listening {
-            // Anticipation, two accented nods, a relaxed sway, humming.
-            let nod = pulse(t, 1.2, 0.22) + 0.8 * pulse(t, 1.85, 0.19) + pulse(t, 8.1, 0.23) + 0.65 * pulse(t, 8.7, 0.18);
-            let anticipate = pulse(t, 0.85, 0.22) + pulse(t, 7.75, 0.22);
-            let sway = (c * 2.25).sin() * (std::f32::consts::PI * t / 14.0).sin().powi(2);
-            let hum = pulse(t, 5.1, 0.8);
-            target = Face { x: sway * 4.5, y: nod * 4.3 - anticipate * 2.4 + (c * 4.5).sin() * 0.7, roll: sway * 7.0 + (c * 4.5).sin() * 1.5, sx: 1.0 + nod * 0.07 - anticipate * 0.025, sy: 1.0 - nod * 0.08 + anticipate * 0.06, open: 0.0, smile: 10.0 + nod * 3.0 - hum * 7.0, hum, asym: 0.0, wink: 0.0 };
-        } else if attentive {
-            target.x = self.px * 7.0; target.y = self.py * 3.0 - 1.0; target.roll = self.px * 3.0; target.open = 1.05; target.smile = 11.0; target.sy = 1.025; target.asym = self.px * 0.05;
-        } else if !calm {
-            let glance = (c * 0.46).sin();
-            target.x = glance * 2.0; target.roll = glance * 0.7; target.asym = pulse(t, 9.0, 0.6) * 0.12;
-        }
-        if let Some(cel) = celebration {
-            // A small bounce, a smile and a one-eye wink that eases in and out.
-            let blend = smooth(cel / 0.22) * smooth((WINK - cel) / 0.55);
-            let (bounce, settle) = (pulse(cel, 0.35, 0.18), pulse(cel, 0.85, 0.3));
-            let greeting = Face { x: 2.0 + self.px * 2.0, y: -1.5 - 2.0 * bounce + settle, roll: -4.0 - 3.0 * bounce + self.px, sx: 1.0 + 0.025 * bounce, sy: 1.0 - 0.035 * bounce, open: 1.0, smile: 11.0 + 2.0 * bounce, hum: 0.0, asym: 0.0, wink: 0.0 };
-            for i in 0..9 { target.set(i, lerp(target.get(i), greeting.get(i), blend)); }
-            target.wink = smooth((cel - 0.12) / 0.16) * smooth((2.25 - cel) / 0.3);
-        }
-        for i in 0..10 {
-            let (k, d) = match i { 9 => (420.0, 36.0), 5 => (260.0, 32.0), _ => (170.0, 23.0) };
-            let v = self.vel.get(i) + (k * (target.get(i) - self.face.get(i)) - d * self.vel.get(i)) * dt;
-            self.vel.set(i, v);
-            self.face.set(i, self.face.get(i) + v * dt);
-        }
-        if listening || notifying { 1.0 } else { 1.0 - blink }
-    }
-    fn notes_step(&mut self, dt: f32, show: bool) {
-        self.note_alpha += ((show as u8 as f32) - self.note_alpha) * (1.0 - (-dt * 10.0).exp());
-        if !show { self.last_note = self.clock - 3.4; if self.note_alpha < 0.02 { self.notes.clear(); } }
-        if show && self.clock - self.last_note >= 3.4 { self.last_note = self.clock; self.notes.push(Note { born: self.clock, side: if rand() > 0.5 { 1.0 } else { -1.0 } }); }
-        let clock = self.clock;
-        self.notes.retain(|n| clock - n.born < 4.6);
-        while self.notes.len() > 2 { self.notes.remove(0); }
-    }
-}
-/// The 7 points of one eye: a smile curve that closes into a dot and opens upward (two cubic segments);
-/// `wink` morphs it into a ">" chevron.
-fn eye_points(cx: f32, cy: f32, open: f32, tilt: f32, wink: f32) -> [(f32, f32); 7] {
-    let amount = open.clamp(0.0, 1.0);
-    let curve = 1.0 - smooth((amount / 0.4).min(1.0));
-    let rise = smooth(((amount - 0.4) / 0.6).max(0.0));
-    let (x, y, lean) = (10.0 * curve, 10.0 * rise, tilt * curve);
-    let p = [(cx - x, cy - y + lean), (cx - x * 0.5, cy + 8.0 * curve), (cx + x * 0.5, cy + 8.0 * curve), (cx + x, cy + y - lean)];
-    let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-    let (a, b, c) = (mid(p[0], p[1]), mid(p[1], p[2]), mid(p[2], p[3]));
-    let (d, e) = (mid(a, b), mid(b, c));
-    let normal = [p[0], a, d, mid(d, e), e, c, p[3]];
-    let chevron = [(cx - 9.0, cy - 12.5), (cx - 3.0, cy - 8.33), (cx + 3.0, cy - 4.17), (cx + 9.0, cy), (cx + 3.0, cy + 4.17), (cx - 3.0, cy + 8.33), (cx - 9.0, cy + 12.5)];
-    let w = wink.clamp(0.0, 1.0);
-    let mut out = normal;
-    for i in 0..7 { out[i] = (lerp(normal[i].0, chevron[i].0, w), lerp(normal[i].1, chevron[i].1, w)); }
-    out
-}
+/// Changed in Settings: the notch takes it over at its next frame.
+static MASCOT: Mutex<Option<crate::desktop::Mascot>> = Mutex::new(None);
+pub fn mascot_changed(p: &crate::desktop::Mascot) { if let Ok(mut m) = MASCOT.lock() { *m = Some(p.clone()); } post(WM_REDRAW, 0); }
 
 // ---------------------------------------------------------------- window state
 #[derive(Clone, Copy, PartialEq)]
 enum Tab { Home, Music, Shelf, Send }
 struct Ui {
     hwnd: HWND, app: tauri::AppHandle, d2d: ID2D1Factory, rt: ID2D1DCRenderTarget, stroke: ID2D1StrokeStyle,
-    mem: HDC, dib: HBITMAP, old: HGDIOBJ, origin: (i32, i32), dpi: f32, fit: f32, size: (i32, i32), align: Align,
+    /// `fit`: the canvas' scale, which is the panel's. The mini notch (with its bump, capsule and face) is drawn `notch`
+    /// times that, a notice `card` times; both are 1 when the three sizes in Settings are the same.
+    mem: HDC, dib: HBITMAP, old: HGDIOBJ, origin: (i32, i32), dpi: f32, fit: f32, notch: f32, card: f32, size: (i32, i32), align: Align,
+    /// The Panel slider is held: the closed notch shows the panel's outline (1), to see the size.
+    outline: Spring,
     /// Panel opening (0 mini notch, 1 panel), being in view (0 above the screen, 1 shown), shrunk into the edge capsule (1).
     open: Spring, shown: Spring, edge: Spring, want_shown: bool,
     /// A Home menu is open: the panel grows down by TALL (0 normal, 1 tall; more for a view that sets its own height).
     tall: Spring,
     /// The page window's height now, in pixels (see fit_page_height).
     page_h: Cell<u32>,
-    mascot: Mascot, tab: Tab, tracking: bool, last: Option<Instant>, lid: f32,
+    /// The mascot, what draws it, whether it minds the focus timer, and when that timer ends.
+    mascot: Mascot, /** The pointer is on the closed notch. */ over: bool, pen: Pen, timer_end: Option<i64>, tab: Tab, tracking: bool, last: Option<Instant>,
     bbox: (i32, i32, i32, i32), buttons_down: bool, bump_down: bool, offer: Spring, send_press: Option<(i32, i32)>, greet_pending: bool, greet_at: Option<Instant>, drawn: Option<Instant>,
-    note: Option<ID2D1PathGeometry>,
     /// The reminder being shown (if any), its spring (0 gone, 1 full size) and what it is drawn with.
     notice: Option<Notice>, nspring: Spring, rspring: Spring, dw: IDWriteFactory, fonts: Option<IDWriteFontCollection>, family: Vec<u16>,
     notice_icons: Vec<Option<ID2D1PathGeometry>>, app_logos: Vec<Option<ID2D1PathGeometry>>, glyphs: [Option<ID2D1PathGeometry>; 4], notice_picture: Option<ID2D1Bitmap>,
@@ -578,13 +541,11 @@ struct Ui {
     water_hot: bool, press: Spring, drank_at: Option<Instant>,
     /// The pointer is on a chat card (it stays while hovered; one Sora can answer shows Reply), and a reply being typed in it.
     notice_hot: bool, reply: Option<ReplyBox>,
-    /// Where the pointer last was over the notch (notch px), for its cursor (I-beam on the reply field, hand on send).
+    /// Where the pointer last was over the notch (notice px), for its cursor (I-beam on the reply field, hand on send).
     mouse: (f32, f32),
 }
 thread_local! { static UI: RefCell<Option<Ui>> = RefCell::new(None); }
 fn with_ui<R>(f: impl FnOnce(&mut Ui) -> R) -> Option<R> { UI.with(|u| u.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f))) }
-
-const NOTE: &str = "M5 14V0L14-2V11M5 3L14 1M5 14c0 4-7 4-7 0s7-4 7 0M14 11c0 4-7 4-7 0s7-4 7 0";
 
 unsafe fn run_window() {
     let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -630,28 +591,28 @@ unsafe fn same_place(a: HWND, b: HWND) -> bool {
 /// top bump). Every state hangs from the top edge with its wings (the top offset and top corner stay 0); an opening panel
 /// grows with the faster opening spring instead of waiting for the bump's own growth to land. `offer` (a file being
 /// dragged) turns the resting bump into the floating capsule: round, a little under the top, without wings.
-fn notch_shape(open: f32, tall: f32, edge: f32, offer: f32) -> (f32, f32, f32, f32, f32, f32) {
-    let (w, h, r) = (lerp(COMPACT.0, PANEL.0, open), lerp(COMPACT.1, PANEL.1 + TALL * tall, open), lerp(COMPACT.2, PANEL.2, open));
+/// `n`: how large everything but the panel is drawn (Ui::notch).
+fn notch_shape(open: f32, tall: f32, edge: f32, offer: f32, n: f32) -> (f32, f32, f32, f32, f32, f32) {
+    let (w, h, r) = (lerp(COMPACT.0 * n, PANEL.0, open), lerp(COMPACT.1 * n, PANEL.1 + TALL * tall, open), lerp(COMPACT.2 * n, PANEL.2, open));
     let grow = smooth(1.0 - edge.clamp(0.0, 1.0)).max(open.clamp(0.0, 1.0));
-    let (w, h) = (lerp(BUMP.0, w, grow), lerp(BUMP.1, h, grow));
-    let ear = lerp(BUMP.2, EAR, grow.max(smooth(open / 0.3)));
+    let (w, h) = (lerp(BUMP.0 * n, w, grow), lerp(BUMP.1 * n, h, grow));
+    // The page draws the panel's wings itself, so they have the panel's size by the time it shows.
+    let ear = lerp(BUMP.2 * n, lerp(EAR * n, EAR, smooth(open / 0.3)), grow.max(smooth(open / 0.3)));
     // The wing and the bottom corner always fit beside each other.
-    let r = lerp(BUMP.2, r, grow).min(h - ear);
+    let r = lerp(BUMP.2 * n, r, grow).min(h - ear);
     // `s` may pass 1 a little (the spring's bounce): the body swells past its size and settles, like a drop of liquid.
     let s = offer.clamp(0.0, 1.15) * smooth(edge) * (1.0 - smooth(open / 0.3));
-    let (w, h) = (lerp(w, OFFER.0, s), lerp(h, OFFER.1, s));
+    let (w, h) = (lerp(w, OFFER.0 * n, s), lerp(h, OFFER.1 * n, s));
     // It stretches while still holding the edge, then lets go (the gap lags behind). The wings go first, then the top
     // corners round: never both at once.
-    (w, h, lerp(r, h / 2.0, s.min(1.0)).min(h / 2.0), CAPSULE.2 * s * s, ear * (1.0 - smooth(s / 0.15)), h / 2.0 * smooth((s - 0.15) / 0.6))
+    (w, h, lerp(r, h / 2.0, s.min(1.0)).min(h / 2.0), CAPSULE.2 * n * s * s, ear * (1.0 - smooth(s / 0.15)), h / 2.0 * smooth((s - 0.15) / 0.6))
 }
-/// The face for a shape `h` tall at `top`: its size, its drop, how much mouth, and how visible it is (none in the bump).
-/// At the capsule's height only the eyes, centred; at the mini notch's the whole face where it rests.
+/// The face for a shape `h` tall at `top`: its size, its drop, how much of what floats beside it ("z"s), and how visible
+/// it is (none in the bump). The eyes are in the shape's middle at every height.
 fn face_in(top: f32, h: f32) -> (f32, f32, f32, f32) {
     let t = ((h - OFFER.1) / (COMPACT.1 - OFFER.1)).clamp(0.0, 1.0);
     let size = if h < OFFER.1 { 0.37 * h / OFFER.1 } else { lerp(0.37, 1.0, t) };
-    let centred = |top: f32, h: f32, size: f32| top + h / 2.0 - (35.0 - 4.0 * size) * (154.0 / 160.0) + 1.69;
-    let dy = centred(top, h.min(COMPACT.1), size) - centred(0.0, COMPACT.1, 1.0) * t;
-    (size, dy, smooth((t - 0.5) / 0.45), smooth((h - 14.0) / 8.0))
+    (size, top + h.min(COMPACT.1) / 2.0 - COMPACT.1 / 2.0, smooth((t - 0.5) / 0.45), smooth((h - 14.0) / 8.0))
 }
 /// Hidden into the top bump: what is on screen shrinks into it; with nothing on screen the bump slides down.
 fn into_bump(shown: &mut Spring, edge: &mut Spring) {
@@ -668,7 +629,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_HIDDEN => with_ui(|ui| ui.hide()).map(|_| 0),
         // 4: one of Home's menus, shown in a taller panel.
         WM_REDRAW => with_ui(|ui| { ui.drawn = None; ui.animate(); }).map(|_| 0),
-        WM_TAB => with_ui(|ui| { ui.tab = [Tab::Home, Tab::Music, Tab::Shelf, Tab::Send, Tab::Home][wp.0.min(4)]; match wp.0 { 4 => ui.tall.set(1.0), 5 => {}, _ => ui.tall.set(0.0) }; ui.animate(); }).map(|_| 0),
+        WM_TAB => with_ui(|ui| { ui.tab = [Tab::Home, Tab::Music, Tab::Shelf, Tab::Send, Tab::Home][wp.0.min(4)]; match wp.0 { 4 => ui.tall.set(1.0), 6 => ui.tall.set(PROMPTER_TALL / TALL), 5 => {}, _ => ui.tall.set(0.0) }; ui.animate(); }).map(|_| 0),
         // 5 above: the view sets its own height (panel_tall).
         WM_TALL => with_ui(|ui| { ui.tall.set((wp.0 as f32 / 100.0 / TALL).clamp(0.0, TALLEST / TALL)); ui.animate(); }).map(|_| 0),
         WM_COLLAPSE => with_ui(|ui| ui.collapse()).map(|_| 0),
@@ -693,7 +654,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_HINT => with_ui(|ui| ui.drag_hint(wp.0 == 1)).map(|_| 0),
         WM_GAME => with_ui(|ui| unsafe { if ui.edge.to > 0.5 { ui.click_through(GAME.load(Ordering::SeqCst)); } }).map(|_| 0),
         WM_RELAYOUT => with_ui(|ui| ui.relayout()).map(|_| 0),
-        WM_RESIZE => with_ui(|ui| { ui.place(); ui.drawn = None; ui.animate(); }).map(|_| 0),
+        WM_RESIZE => with_ui(|ui| {
+            ui.place();
+            if wp.0 == 2 { ui.preview_notice(); }
+            ui.drawn = None; ui.animate();
+        }).map(|_| 0),
         // The taskbar may have switched between light and dark: the tray's eyes follow (and Windows still gets the message).
         WM_SETTINGCHANGE => { with_ui(|ui| if let Some(tray) = ui.app.tray_by_id("sora") { if let Ok(icon) = tauri::image::Image::from_bytes(crate::platform::tray_icon()) { let _ = tray.set_icon(Some(icon)); } }); None }
         WM_CLOSE => Some(0),
@@ -711,29 +676,32 @@ impl Ui {
         let props = D2D1_RENDER_TARGET_PROPERTIES { r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE, pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 0.0, dpiY: 0.0, usage: D2D1_RENDER_TARGET_USAGE_NONE, minLevel: D2D1_FEATURE_LEVEL_DEFAULT };
         let rt = d2d.CreateDCRenderTarget(&props)?;
         let stroke = d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0 }, None)?;
-        let note = path_geometry(&d2d, &parse_path(NOTE));
         rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
         let fonts = crate::draw::poppins(&dw);
-        let family = crate::draw::wide(if fonts.is_some() { "Poppins" } else { "Segoe UI" }).into_iter().chain([0]).collect();
+        let family: Vec<u16> = crate::draw::wide(if fonts.is_some() { "Poppins" } else { "Segoe UI" }).into_iter().chain([0]).collect();
         let notice_icons = NOTICE_KINDS.iter().map(|k| path_geometry(&d2d, &parse_path(k.1))).collect();
         let app_logos = MARKS.iter().map(|m| fill_geometry(&d2d, &parse_path(m.path))).collect();
         let glyphs = [path_geometry(&d2d, &parse_path(PERSON)), path_geometry(&d2d, &parse_path(GROUP)), path_geometry(&d2d, &parse_path(CHECK)), path_geometry(&d2d, &parse_path(SEND_ARROW))];
+        let pen = Pen::new(&rt, &d2d, &dw, &fonts, &family, &stroke)?;
+        let chosen = crate::desktop::preferences(&app).mascot;
         Ok(Self {
             notice: None, nspring: Spring::new(0.0), rspring: Spring::new(1.0), dw, fonts, family, notice_icons, app_logos, glyphs, notice_picture: None, queue: Vec::new(), before: 0, water_hot: false, notice_hot: false, reply: None, mouse: (-1.0, -1.0), press: Spring::new(0.0), drank_at: None,
-            hwnd, app, d2d, rt, stroke, mem: CreateCompatibleDC(None), dib: HBITMAP::default(), old: HGDIOBJ::default(), origin: (0, 0), dpi: 1.0, fit: 0.85, size: (0, 0), align: Align::Center,
+            hwnd, app, d2d, rt, stroke, mem: CreateCompatibleDC(None), dib: HBITMAP::default(), old: HGDIOBJ::default(), origin: (0, 0), dpi: 1.0, fit: 0.85, notch: 1.0, card: 1.0, size: (0, 0), align: Align::Center, outline: Spring::new(0.0),
             open: Spring::new(0.0), shown: Spring::new(0.0), edge: Spring::new(0.0), want_shown: true, tall: Spring::new(0.0), page_h: Cell::new(0),
-            mascot: Mascot::new(), tab: Tab::Home, tracking: false, last: None, lid: 1.0, bbox: (0, 0, 0, 0), buttons_down: false, bump_down: false, offer: Spring::new(0.0), send_press: None, greet_pending: true, greet_at: None, drawn: None, note,
+            mascot: Mascot::new(now_ms() as u64, mascot_look(&chosen)), over: false, pen, timer_end: None, tab: Tab::Home, tracking: false, last: None, bbox: (0, 0, 0, 0), buttons_down: false, bump_down: false, offer: Spring::new(0.0), send_press: None, greet_pending: true, greet_at: None, drawn: None,
         })
     }
-    /// The top edge of the chosen display (Settings → Notch), at the chosen position and size.
+    /// The top edge of the chosen display (Settings → Notch), at the chosen position and sizes.
     unsafe fn place(&mut self) {
-        let (position, display, mut size) = crate::desktop::notch_layout(&self.app);
-        if PREVIEW.load(Ordering::SeqCst) != NO_PREVIEW { size = PREVIEW.load(Ordering::SeqCst); }
+        let (position, display, _) = crate::desktop::notch_layout(&self.app);
+        let mut sizes = crate::desktop::notch_sizes(&self.app);
+        for (i, size) in sizes.iter_mut().enumerate() { if previewing(i) { *size = PREVIEW[i].load(Ordering::SeqCst); } }
+        self.outline.set(if previewing(1) { 1.0 } else { 0.0 });
         let (m, dpi) = monitor_of(&display);
         self.dpi = dpi;
         self.align = Align::parse(&position);
-        (self.fit, self.origin, self.size) = layout(m, dpi, self.align, size_scale(size));
+        ([self.fit, self.notch, self.card], self.origin, self.size) = layout(m, dpi, self.align, sizes.map(size_scale));
         if !self.dib.is_invalid() { SelectObject(self.mem, self.old); let _ = DeleteObject(self.dib); }
         let mut info = BITMAPINFO::default();
         info.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: self.size.0, biHeight: -self.size.1, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() };
@@ -750,7 +718,8 @@ impl Ui {
         if !self.want_shown { return; }
         for n in incoming {
             if self.merge_notice(&n) { let _ = n.done.send(()); continue; }
-            if n.kind == RECEIVE && n.target != "ls-busy" && self.notice.as_ref().is_some_and(|c| c.target == "ls-busy") {
+            // What follows a transfer replaces its progress card; "ls-done:<id>" replaces the question it answers for the sender.
+            if n.kind == RECEIVE && self.notice.as_ref().is_some_and(|c| (c.target == "ls-busy" && n.target != "ls-busy") || n.target.strip_prefix("ls-done:").is_some_and(|id| c.target.strip_prefix("ls-ask:") == Some(id))) {
                 if let Some(c) = self.notice.as_mut() { c.hold_ms = c.at.elapsed().as_millis() as u32; }
                 let _ = SetTimer(self.hwnd, T_NOTICE, 1, None);
                 self.queue.insert(0, n);
@@ -790,8 +759,23 @@ impl Ui {
         self.animate();
         true
     }
+    /// The Notifications slider is held: what is out stays, and a sample comes when nothing is. Let go, the sample leaves
+    /// at once and a real notice has the rest of its time.
+    unsafe fn preview_notice(&mut self) {
+        let sample = self.notice.as_ref().is_some_and(|n| n.label == SAMPLE);
+        if previewing(2) {
+            if sample { self.nspring.set(1.0); }
+            else if self.notice.is_none() && self.want_shown { self.show_notice(Notice::new(0, SAMPLE, "Notification size", "Preview", "", None).0); }
+        } else if sample {
+            let _ = KillTimer(self.hwnd, T_NOTICE);
+            if self.queue.is_empty() { self.nspring.set(0.0); } else { let next = self.queue.remove(0); self.show_notice(next); }
+        } else if let Some(n) = self.notice.as_ref() {
+            let _ = SetTimer(self.hwnd, T_NOTICE, n.hold_ms.saturating_sub(n.at.elapsed().as_millis() as u32).max(1000), None);
+        }
+    }
     /// Others are waiting: the one on show does not hold for the full time.
     unsafe fn shorten_notice(&mut self) {
+        if previewing(2) { return; }
         let Some(n) = self.notice.as_mut() else { return };
         // LocalSend's question and its transfer stay until answered or done; the others wait.
         if receive_rows(n) { return; }
@@ -865,7 +849,7 @@ impl Ui {
         let edge = cx - size.0 / 2.0 + size.0 - CHAT_PAD;
         x >= edge - 58.0 && x <= edge + 8.0 && y >= py + CHAT_NAME_Y - 8.0 && y <= py + CHAT_NAME_Y + 26.0
     }
-    /// The reply field and its send button (notch px): left, top, right, bottom of each, at the card's full size.
+    /// The reply field and its send button (notice px): left, top, right, bottom of each, at the card's full size.
     fn reply_rects(&self) -> Option<((f32, f32, f32, f32), (f32, f32, f32, f32))> {
         self.reply.as_ref()?;
         let (cx, py, ..) = self.notice_pill()?;
@@ -964,7 +948,7 @@ impl Ui {
         self.animate();
         true
     }
-    /// Enter: the words go to WhatsApp or Telegram off this thread; reply_done hears the answer.
+    /// Enter: the words go to WhatsApp off this thread; reply_done hears the answer.
     fn send_reply(&mut self) {
         let h = self.hwnd.0 as isize;
         let Some(r) = self.reply.as_mut() else { return };
@@ -976,7 +960,6 @@ impl Ui {
         let key = r.key.clone();
         tauri::async_runtime::spawn(async move {
             let res = if let Some(c) = key.strip_prefix("wa:") { crate::whatsapp::wa_send(c.to_string(), text).await }
-                else if let Some(c) = key.strip_prefix("tg:") { crate::telegram::tg_send(c.to_string(), text).await }
                 else { Err("Sora cannot answer this chat.".into()) };
             if let Ok(mut d) = REPLY_DONE.lock() { *d = Some(res); }
             unsafe { let _ = PostMessageW(HWND(h as _), WM_REPLY_DONE, WPARAM(0), LPARAM(0)); }
@@ -1018,15 +1001,19 @@ impl Ui {
         self.nspring = Spring::new(0.0);
         // The next one in line grows out again.
         if !self.queue.is_empty() { let next = self.queue.remove(0); self.show_notice(next); return; }
+        // The Notifications slider is still held: the sample takes over.
+        if previewing(2) && self.want_shown { self.preview_notice(); return; }
         // During a game the bump goes back to letting clicks through.
         if self.edge.to > 0.5 { self.click_through(GAME.load(Ordering::SeqCst)); }
     }
-    /// A point (notch px) on a reminder that opens something when clicked.
+    /// Notch px to a notice's own px: what its places (notice_pill and the buttons on it) are in.
+    fn on_card(&self, x: f32, y: f32) -> (f32, f32) { (x / self.card, y / self.card) }
+    /// A point (notice px) on a reminder that opens something when clicked.
     fn on_notice(&self, x: f32, y: f32) -> bool {
         let clickable = self.notice.is_some();
         clickable && self.notice_pill().map_or(false, |(cx, py, pw, ph, ..)| (x - cx).abs() <= pw / 2.0 && (py..=py + ph).contains(&y))
     }
-    /// The water reminder's +1 button (notch px): right end of the pill, vertically centred.
+    /// The water reminder's +1 button (notice px): right end of the pill, vertically centred.
     fn water_button(&self) -> Option<(f32, f32, f32, f32)> {
         let (cx, py, _, ph, ..) = self.notice_pill()?;
         let size = self.notice_size();
@@ -1035,14 +1022,14 @@ impl Ui {
     }
     /// The permission request an agent notice asks about (its Allow / Deny buttons answer it).
     fn agent_ask(&self) -> Option<String> { self.notice.as_ref().filter(|n| n.kind == 5).and_then(|n| n.target.strip_prefix("agent-ask:").map(str::to_string)) }
-    /// Deny and Allow on an agent's permission notice (notch px): the right end of the pill, Allow last.
+    /// Deny and Allow on an agent's permission notice (notice px): the right end of the pill, Allow last.
     fn agent_buttons(&self) -> Option<((f32, f32, f32, f32), (f32, f32, f32, f32))> {
         let (cx, py, _, ph, ..) = self.notice_pill()?;
         let size = self.notice_size();
         let (right, cy) = (cx - size.0 / 2.0 + size.0 - 24.0, py + ph / 2.0);
         Some(((right - 58.0 - 8.0 - 56.0, cy - 15.0, right - 58.0 - 8.0, cy + 15.0), (right - 58.0, cy - 15.0, right, cy + 15.0)))
     }
-    /// Deny and Accept under the words of LocalSend's question (notch px), side by side across the card.
+    /// Deny and Accept under the words of LocalSend's question (notice px), side by side across the card.
     fn receive_buttons(&self) -> Option<(String, (f32, f32, f32, f32), (f32, f32, f32, f32))> {
         let id = self.notice.as_ref().filter(|n| n.kind == RECEIVE).and_then(|n| n.target.strip_prefix("ls-ask:"))?.to_string();
         let (cx, py, ..) = self.notice_pill()?;
@@ -1053,7 +1040,7 @@ impl Ui {
     fn on_water_button(&self, x: f32, y: f32) -> bool {
         self.water_button().map_or(false, |(l, t, r, b)| x >= l - 6.0 && x <= r + 6.0 && y >= t - 6.0 && y <= b + 6.0)
     }
-    /// The reminder's pill: centre x, top, width, height, corner and opacity (notch px), and how far it has grown (0..1).
+    /// The reminder's pill: centre x, top, width, height, corner and opacity (notice px), and how far it has grown (0..1).
     /// As the capsule it is the capsule itself, growing out of it and folding back into it; under the mini notch or the
     /// panel it hangs a gap below; in between (the capsule opening or closing) it slides between the two places.
     fn notice_size(&self) -> (f32, f32, f32) {
@@ -1069,11 +1056,11 @@ impl Ui {
         let n = self.nspring.x;
         let size = self.notice_size();
         let (pw, ph) = (lerp(CAPSULE.0, size.0, n), lerp(CAPSULE.1, size.1, n));
-        let cx = center(self.align, w).clamp(EAR + pw / 2.0, (CW - EAR - pw / 2.0).max(EAR + pw / 2.0));
+        let cx = (self.center(w) / self.card).clamp(EAR + pw / 2.0, (CW / self.card - EAR - pw / 2.0).max(EAR + pw / 2.0));
         // Hidden: it floats where the capsule was, clear of the top edge. Nothing lies under it there, so it fades at its smallest.
         // A file being dragged: it glides down to make room for the capsule.
-        let rest = CAPSULE.2 + (OFFER.1 + 6.0) * self.offer.x.clamp(0.0, 1.15);
-        let y = lerp(top + h + NOTICE_GAP, rest, a);
+        let rest = (CAPSULE.2 + (OFFER.1 + 6.0) * self.offer.x.clamp(0.0, 1.15)) * self.notch / self.card;
+        let y = lerp((top + h) / self.card + NOTICE_GAP, rest, a);
         let alpha = lerp(n.clamp(0.0, 1.0), (n * 2.0).clamp(0.0, 1.0), a);
         Some((cx, y, pw.max(0.0), ph.max(0.0), (ph / 2.0).min(size.2).max(0.0), alpha, n.clamp(0.0, 1.0)))
     }
@@ -1081,7 +1068,10 @@ impl Ui {
     fn design(&self, x: f32, y: f32) -> (f32, f32) { let k = self.fit * self.dpi; ((x + self.bbox.0 as f32) / k, (y + self.bbox.1 as f32) / k - self.slide()) }
     /// The current notch: width, height, bottom radius, top offset, wing size and top corner radius.
     /// One spring opens the panel, another shrinks the mini notch into the capsule; every measure follows them together.
-    fn shape(&self) -> (f32, f32, f32, f32, f32, f32) { notch_shape(self.open.x, self.tall.x, self.edge.x, self.offer.x) }
+    fn shape(&self) -> (f32, f32, f32, f32, f32, f32) { notch_shape(self.opened(), self.tall.x, self.edge.x, self.offer.x, self.notch) }
+    /// How far the panel is open as drawn: really, or as the outline while its size is dragged.
+    fn opened(&self) -> f32 { if self.outline.x > 0.0 { self.open.x.max(self.outline.x) } else { self.open.x } }
+    fn center(&self, w: f32) -> f32 { center(self.align, w, self.notch) }
     fn slide(&self) -> f32 { let (_, h, _, top, _, _) = self.shape(); -(1.0 - self.shown.x.clamp(0.0, 1.0)) * (h + top + 16.0) }
     unsafe fn click_through(&self, on: bool) {
         // Never while a clickable reminder is out.
@@ -1122,10 +1112,7 @@ impl Ui {
     unsafe fn drag_hint(&mut self, on: bool) {
         let on = on && self.edge.to > 0.5 && self.open.to < 0.5;
         self.offer.set(if on { 1.0 } else { 0.0 });
-        if on {
-            self.mascot.hidden = false; self.mascot.awake_until = Some(Instant::now() + Duration::from_secs(60));
-            self.mascot.blink_at = self.mascot.clock + 0.35; self.mascot.blink_start = -10.0;
-        }
+        if on { self.mascot.call(); } else { self.mascot.dismiss(); }
         self.animate();
     }
 
@@ -1133,34 +1120,37 @@ impl Ui {
     /// On the resting top bump (notch px), with a little margin.
     fn on_bump(&self, x: f32, y: f32) -> bool {
         let (w, h, ..) = self.shape();
-        self.edge.to > 0.5 && self.open.to < 0.5 && (x - center(self.align, w)).abs() <= w / 2.0 + 5.0 && y <= h + 5.0
+        self.edge.to > 0.5 && self.open.to < 0.5 && (x - self.center(w)).abs() <= w / 2.0 + 5.0 && y <= h + 5.0
     }
-    fn face_rect(&self) -> (f32, f32, f32, f32) { let c = anchor(self.align); (c - COMPACT.0 / 2.0, 0.0, c + COMPACT.0 / 2.0, COMPACT.1) }
+    fn face_rect(&self) -> (f32, f32, f32, f32) { let (c, n) = (anchor(self.align, self.notch), self.notch); (c - COMPACT.0 * n / 2.0, 0.0, c + COMPACT.0 * n / 2.0, COMPACT.1 * n) }
+    /// On the mascot in the closed notch, when a click there is for it.
+    fn on_mascot(&self, x: f32, y: f32) -> bool {
+        self.open.to < 0.5 && self.edge.to < 0.5 && (0.0..=COMPACT.1 * self.notch).contains(&y) && self.mascot.at(((x - anchor(self.align, self.notch)) / self.notch) as f64)
+    }
     unsafe fn mouse_move(&mut self, x: f32, y: f32) {
         if !self.tracking { let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: self.hwnd, dwHoverTime: 0 }; let _ = TrackMouseEvent(&mut t); self.tracking = true; }
-        let hot = self.drank_at.is_none() && self.nspring.to > 0.5 && self.notice.as_ref().is_some_and(|n| n.kind == 3) && self.on_water_button(x, y);
+        let (cx, cy) = self.on_card(x, y);
+        let hot = self.drank_at.is_none() && self.nspring.to > 0.5 && self.notice.as_ref().is_some_and(|n| n.kind == 3) && self.on_water_button(cx, cy);
         if hot != self.water_hot { self.water_hot = hot; if !hot { self.press.set(0.0); } }
-        self.mouse = (x, y);
-        let card = self.nspring.to > 0.5 && self.notice.as_ref().is_some_and(|n| n.kind == CHAT) && self.on_notice(x, y);
+        self.mouse = (cx, cy);
+        let card = self.nspring.to > 0.5 && self.notice.as_ref().is_some_and(|n| n.kind == CHAT) && self.on_notice(cx, cy);
         self.notice_hover(card);
         if self.open.to < 0.5 && self.edge.to < 0.5 {
             let (l, t, r, b) = self.face_rect();
             if x >= l && x <= r && y >= t && y <= b {
-                if !self.mascot.hover {
-                    self.mascot.hover = true; self.mascot.blink_at = self.mascot.clock + 3.0; self.mascot.blink_start = -10.0;
+                if !self.over {
+                    self.over = true;
                     // Likely to be clicked: start loading the panel page now, so it is ready when the panel opens.
                     let _ = KillTimer(self.hwnd, T_PREWARM);
                     self.open_page();
                 }
-                self.mascot.px = ((x - anchor(self.align)) / (COMPACT.0 / 2.0)).clamp(-1.0, 1.0);
-                self.mascot.py = ((y - COMPACT.1 / 2.0) / (COMPACT.1 / 2.0)).clamp(-1.0, 1.0);
             } else { self.leave(); }
         }
         self.animate();
     }
     fn leave(&mut self) {
-        if self.mascot.hover {
-            self.mascot.hover = false; self.mascot.awake_until = Some(Instant::now() + Duration::from_secs(5)); self.mascot.px = 0.0; self.mascot.py = 0.0;
+        if self.over {
+            self.over = false;
             // Not clicked: the page loaded on hover goes away a little later.
             if self.open.to < 0.5 { unsafe { let _ = SetTimer(self.hwnd, T_PREWARM, PREWARM, None); } }
         }
@@ -1186,7 +1176,9 @@ impl Ui {
             let _ = c.SetIsVisible(false);
             if let Ok(core) = c.CoreWebView2() {
                 if let Ok(c19) = core.cast::<ICoreWebView2_19>() { let _ = c19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW); }
-                if let Ok(c3) = core.cast::<ICoreWebView2_3>() { let _ = c3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())))); }
+                if !crate::prompter::reading() {
+                    if let Ok(c3) = core.cast::<ICoreWebView2_3>() { let _ = c3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())))); }
+                }
             }
         });
     }
@@ -1217,7 +1209,7 @@ impl Ui {
             let Ok(mut last) = CLIP.lock() else { return };
             if full { for k in &kids { SetWindowRgn(*k, HRGN::default(), false); } *last = None; return; }
             let (sw, sh, r, _, ear, _) = self.shape();
-            let (k, c, x0) = (self.fit * self.dpi, center(self.align, sw), MID - PANEL.0 / 2.0 - EAR);
+            let (k, c, x0) = (self.fit * self.dpi, self.center(sw), MID - PANEL.0 / 2.0 - EAR);
             let (l, rt, b, d, e) = (((c - sw / 2.0 - x0) * k).round() as i32, ((c + sw / 2.0 - x0) * k).round() as i32 + 1, (sh * k).round() as i32 + 1, ((r * 2.0 * k).round() as i32).max(2), (ear * k).round() as i32);
             if *last == Some([l, rt, b, d, e]) { return; }
             *last = Some([l, rt, b, d, e]);
@@ -1265,6 +1257,8 @@ impl Ui {
     unsafe fn click(&mut self, x: f32, y: f32) {
         // A notice: a chat opens what it is about, the water one counts a glass on its +1 button, any other opens
         // the notch; the notice folds away.
+        let on_notch = (x, y);
+        let (x, y) = self.on_card(x, y);
         if self.on_notice(x, y) {
             if let Some((_, send)) = self.reply_rects() {
                 let _ = SetForegroundWindow(self.hwnd); let _ = SetFocus(self.hwnd);
@@ -1314,7 +1308,7 @@ impl Ui {
                 return;
             }
             // Every notice opens its own tab in Sora: agent and recorder notices theirs, a chat card the Chat history on its
-            // side ("cat:ai" / "cat:social"), a linked WhatsApp / Telegram chat with its reply box ("wa:" / "tg:").
+            // side ("cat:ai" / "cat:social"), a linked WhatsApp chat with its reply box ("wa:").
             let route = self.notice.as_ref().and_then(|n| match n.kind {
                 5 => Some(("agents", None)),
                 6 => Some(("meeting", None)),
@@ -1337,11 +1331,13 @@ impl Ui {
             else { self.expand(); }
             return;
         }
+        let (x, y) = on_notch;
         // The top bump opens on a click that also began on it: never by hovering, nor by ending a drag there.
         if self.on_bump(x, y) {
             if std::mem::take(&mut self.bump_down) { self.reveal(); crate::desktop::reveal(&self.app); }
             return;
         }
+        if self.on_mascot(x, y) { self.mascot.click(); self.animate(); return; }
         let (l, t, r, b) = self.face_rect();
         if self.open.to < 0.5 && self.edge.to < 0.5 && x >= l && x <= r && y >= t && y <= b { self.expand(); }
     }
@@ -1477,7 +1473,8 @@ impl Ui {
                         let k = self.fit * self.dpi;
                         let (x, y) = ((c.x - self.origin.0) as f32 / k, (c.y - self.origin.1) as f32 / k);
                         let (w, h, ..) = self.shape();
-                        if ((x - center(self.align, w)).abs() > w / 2.0 || y > h) && !self.on_notice(x, y) {
+                        let (cx, cy) = self.on_card(x, y);
+                        if ((x - self.center(w)).abs() > w / 2.0 || y > h) && !self.on_notice(cx, cy) {
                             // Panel open: back to the mini notch. Mini notch (floating notch on): back into the capsule.
                             if self.open.to > 0.5 { self.collapse(); }
                             else if self.edge.to < 0.5 && crate::desktop::edge_enabled(&self.app) { crate::desktop::hide_now(&self.app); }
@@ -1488,7 +1485,8 @@ impl Ui {
             }
             T_PREWARM => { let _ = KillTimer(self.hwnd, id); if self.open.to < 0.5 && !PAGE_USED.load(Ordering::SeqCst) { self.close_page(); } }
             T_TRIM => { let _ = KillTimer(self.hwnd, id); if self.open.to < 0.5 { std::thread::spawn(trim_webview); } }
-            T_DROP => { let _ = KillTimer(self.hwnd, id); if self.open.to < 0.5 { self.close_page(); let _ = SetTimer(self.hwnd, T_WARM, WARM_AFTER, None); } }
+            // A script being read lives in the page: keep it until reading stops, then drop it as usual.
+            T_DROP => { let _ = KillTimer(self.hwnd, id); if self.open.to < 0.5 { if crate::prompter::reading() { let _ = SetTimer(self.hwnd, T_DROP, KEEP_WARM, None); } else { self.close_page(); let _ = SetTimer(self.hwnd, T_WARM, WARM_AFTER, None); } } }
             // Background warm-up: build the page while the notch is closed, then put it to sleep as if it had been used.
             T_WARM => {
                 if self.open.to > 0.5 || PAGE_SHOWN.load(Ordering::SeqCst) || SLEEP_PENDING.load(Ordering::SeqCst) { let _ = KillTimer(self.hwnd, id); WARM_TRIES.store(0, Ordering::SeqCst); return; }
@@ -1513,6 +1511,8 @@ impl Ui {
             // The reminder has been read: it folds back (into the capsule, or away under the notch).
             T_NOTICE => {
                 let _ = KillTimer(self.hwnd, id);
+                // Nothing leaves while its size is being dragged (preview_notice starts the time again).
+                if previewing(2) { return; }
                 // Not while the pointer is on the card (leaving restarts it). While answering it stays, until the field has
                 // been empty and untouched for REPLY_IDLE (after a send, or never typed in); then it folds.
                 if self.notice_hot && self.reply.is_none() { return; }
@@ -1549,6 +1549,7 @@ impl Ui {
         self.last = Some(now);
         // Opening: a soft spring that barely overshoots; sliding and the capsule: calmer ones.
         self.open.step_with(dt, 19.0, 0.9);
+        self.outline.step_with(dt, 19.0, 0.9);
         self.tall.step_with(dt, 17.0, 0.92);
         self.shown.step_with(dt, 10.0, 1.0);
         // Soft, with a little give: the reminder swells out of the notch and settles.
@@ -1561,7 +1562,12 @@ impl Ui {
         // Out with a soft bounce; back without one (it would hit the screen's edge).
         let (speed, damping) = if self.offer.to > 0.5 { (13.0, 0.62) } else { (13.0, 0.95) };
         self.offer.step_with(dt, speed, damping);
-        self.lid = self.mascot.step(dt, PLAYING.load(Ordering::SeqCst));
+        if let Some(p) = MASCOT.lock().ok().and_then(|mut m| m.take()) { self.mascot.set(mascot_look(&p)); }
+        // The focus timer: paused or reset there is no end any more; gone with its time up, it has run out.
+        let end = DEADLINE.lock().ok().and_then(|d| *d);
+        let rang = end.is_none() && self.timer_end.is_some_and(|t| t <= now_ms());
+        self.timer_end = end;
+        self.mascot.step(dt as f64, &senses::world(), end.map(|t| (t - now_ms()).max(0) as f64 / 1000.0), rang);
         // The start-up greeting waits until the mini notch has landed (and is not the capsule).
         // From the capsule it starts the moment the click begins the growth (no idle beat); at plain start-up it waits for the landing.
         if self.greet_pending && self.shown.x > 0.98 && self.open.to < 0.5 && self.edge.to < 0.5 {
@@ -1584,8 +1590,8 @@ impl Ui {
         }
         // Opening, closing, sliding and the capsule run at the display's rate; the face alone needs at most ~60 fps,
         // and its slow idle glance ~30 fps. Springs still move every refresh, only drawing is spaced out.
-        let moving = self.open.busy() || self.tall.busy() || self.shown.busy() || self.edge.busy() || self.offer.busy() || self.nspring.busy() || self.rspring.busy() || self.press.busy() || self.drank_at.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) || self.mascot.hover;
-        let budget = if moving { 0 } else if self.mascot.idle(PLAYING.load(Ordering::SeqCst)) { 31 } else { 15 };
+        let moving = self.open.busy() || self.outline.busy() || self.tall.busy() || self.shown.busy() || self.edge.busy() || self.offer.busy() || self.nspring.busy() || self.rspring.busy() || self.press.busy() || self.drank_at.is_some_and(|t| t.elapsed() < Duration::from_millis(400));
+        let budget = if moving { 0 } else if self.mascot.slow() { 31 } else { 15 };
         if self.drawn.map_or(true, |t| now.saturating_duration_since(t) >= Duration::from_millis(budget)) { self.render(); self.drawn = Some(now); }
         // The capsule at rest (from the springs, not the last drawn frame, which the frame budget may skip).
         // Visually landed is enough (the springs' last fraction of a pixel would only delay a reminder joining it).
@@ -1593,14 +1599,17 @@ impl Ui {
         if let Ok(mut r) = CAPSULE_RECT.lock() {
             let (w, h, _, top, ..) = self.shape();
             let k = self.fit * self.dpi;
-            *r = resting.then(|| (self.origin.0 + ((center(self.align, w) - w / 2.0) * k).round() as i32, self.origin.1 + (top * k).round() as i32, (w * k).round() as i32, (h * k).round() as i32));
+            *r = resting.then(|| (self.origin.0 + ((self.center(w) - w / 2.0) * k).round() as i32, self.origin.1 + (top * k).round() as i32, (w * k).round() as i32, (h * k).round() as i32));
             if let Ok(mut g) = NOTCH_GEOM.lock() {
-                *g = Some((self.origin.0 + (center(self.align, w) * k).round() as i32, self.origin.1 + ((top + h + self.slide()) * k).round() as i32));
+                *g = Some((self.origin.0 + (self.center(w) * k).round() as i32, self.origin.1 + ((top + h + self.slide()) * k).round() as i32));
+                if self.open.to < 0.5 && self.open.x < 0.001 && !self.open.busy() && self.shown.x > 0.99 && !self.shown.busy() {
+                    if let Ok(mut b) = BUMP_GEOM.lock() { *b = g.map(|(cx, _)| (cx, self.origin.1 + (BUMP.1 * self.notch * k).round() as i32)); }
+                }
             }
         }
         // Nothing moves while the panel sits open (the page covers it) or while resting as the capsule: stop drawing.
         let settled_open = self.open.to > 0.5 && self.open.x > 0.999 && !self.open.busy() && !self.tall.busy() && !self.shown.busy() && (PAGE_SHOWN.load(Ordering::SeqCst) || !PAGE_ALIVE.load(Ordering::SeqCst) && !BUILDING.load(Ordering::SeqCst));
-        let settled_capsule = self.edge.x > 0.999 && !self.edge.busy() && !self.shown.busy() && self.offer.to < 0.5 && !self.offer.busy();
+        let settled_capsule = self.edge.x > 0.999 && !self.edge.busy() && self.outline.to < 0.5 && !self.outline.busy() && !self.shown.busy() && self.offer.to < 0.5 && !self.offer.busy();
         // A reminder on screen keeps drawing (its countdown ring), at the idle rate.
         if (settled_open || settled_capsule) && self.notice.is_none() { self.last = None; return false; }
         true
@@ -1608,7 +1617,7 @@ impl Ui {
     fn brush(&self, hex: u32, a: f32) -> Option<ID2D1SolidColorBrush> { unsafe { self.rt.CreateSolidColorBrush(&color(hex, a), None).ok() } }
     unsafe fn shape_geometry(&self) -> Option<ID2D1PathGeometry> {
         let (w, h, r, top, ear, tr) = self.shape();
-        let mid = center(self.align, w);
+        let mid = self.center(w);
         let (l, rt) = (mid - w / 2.0, mid + w / 2.0);
         let g = self.d2d.CreatePathGeometry().ok()?;
         let s = g.Open().ok()?;
@@ -1640,14 +1649,15 @@ impl Ui {
     }
     unsafe fn render(&mut self) {
         if self.dib.is_invalid() { return; }
-        let (w, h, _, top, ..) = self.shape();
+        let (w, h, _, top, ear, _) = self.shape();
         let k = self.fit * self.dpi;
+        let (n, c) = (self.notch, self.card);
         let dy = self.slide();
         // Only the part that has something on it is drawn and handed to Windows.
-        let mid = center(self.align, w);
+        let mid = self.center(w);
         let pill = self.notice_pill();
-        let (mut left, mut right, mut bottom) = (mid - w / 2.0 - EAR - 2.0, mid + w / 2.0 + EAR + 2.0, top + h);
-        if let Some((cx, y, pw, ph, ..)) = pill { left = left.min(cx - pw / 2.0 - 2.0); right = right.max(cx + pw / 2.0 + 2.0); bottom = bottom.max(y + ph); }
+        let (mut left, mut right, mut bottom) = (mid - w / 2.0 - ear.max(EAR) - 2.0, mid + w / 2.0 + ear.max(EAR) + 2.0, top + h);
+        if let Some((cx, y, pw, ph, ..)) = pill { left = left.min((cx - pw / 2.0 - 2.0) * c); right = right.max((cx + pw / 2.0 + 2.0) * c); bottom = bottom.max((y + ph) * c); }
         let bx0 = (left * k).floor().max(0.0) as i32;
         let bx1 = (right * k).ceil().min(self.size.0 as f32) as i32;
         let by1 = (((bottom + dy).max(1.0) + 3.0) * k).ceil().clamp(1.0, self.size.1 as f32) as i32;
@@ -1660,6 +1670,9 @@ impl Ui {
         rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
         rt.Clear(Some(&color(0, 0.0)));
         let base = mul(translate(0.0, dy), scale(self.fit, self.fit));
+        // A notice's own px, and the face's: from the middle of the mini notch.
+        let card = mul(scale(c, c), base);
+        let face_base = mul(mul(scale(n, n), translate(anchor(self.align, n), 0.0)), base);
         rt.SetTransform(&base);
         if let (Some(g), Some(b)) = (self.shape_geometry(), self.brush(BLACK, 1.0)) {
             // While a reminder floats, the resting bump slides up out of sight; a dragged file or a recording brings it back.
@@ -1668,22 +1681,36 @@ impl Ui {
             rt.FillGeometry(&g, &b, None);
             rt.SetTransform(&base);
         }
-        if let Some(pl) = pill { self.draw_notice_shape(pl); }
+        // The panel's outline, once it is nearly there: the Home tab's skeleton (not over the real panel).
+        let bones = smooth((self.outline.x - 0.7) / 0.3) * (1.0 - smooth(self.open.x / 0.3));
+        if bones > 0.01 { rt.SetTransform(&mul(translate(mid - PANEL.0 / 2.0, 0.0), base)); self.draw_skeleton(bones); rt.SetTransform(&base); }
+        if let Some(pl) = pill { rt.SetTransform(&card); self.draw_notice_shape(pl); rt.SetTransform(&base); }
         // The eyes live inside the shape: how big they are, where they sit and whether they show all come from its height as
         // drawn this frame, so they never trail it (into the bump, out of the capsule, or from the mini notch).
         // A reminder joined with the bump stands in for it: no face peeking out above it.
         let offered = self.offer.x.clamp(0.0, 1.0);
         let joined = pill.map_or(0.0, |p| p.6 * smooth(self.edge.x.clamp(0.0, 1.0))) * (1.0 - offered);
-        let (size, dy_face, mouth, room) = face_in(top, h);
-        let face = (1.0 - smooth(self.open.x / 0.5)) * room * (1.0 - joined);
-        if face > 0.01 { self.draw_mascot(base, face, size, dy_face, mouth); }
-        if let Some(pl) = pill { rt.SetTransform(&base); self.draw_notice_content(pl); }
+        let (size, dy_face, beside, room) = face_in(top / n, h / n);
+        // The head belongs at the left, next to the words: it is not seen sliding there while the notch grows (from the
+        // bump, say), but shows once the notch is wide enough to hold it. The drag offer has it in the middle.
+        let seat = 1.0 - offered;
+        let held = smooth((w / n / 2.0 - 111.0) / 30.0);
+        let face = (1.0 - smooth(self.opened() / 0.5)) * room * (1.0 - joined) * lerp(1.0, held, seat);
+        if face > 0.01 {
+            let sides = beside * (1.0 - smooth(self.opened() / 0.15));
+            // Asleep it rests its chin on the notch's edge: what is below that is cut off.
+            rt.PushAxisAlignedClip(&rect(mid - w / 2.0, top, mid + w / 2.0, top + h), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            self.pen.mascot(&self.mascot, &senses::world(), face_base, Face { alpha: face, grow: size, dy: dy_face, beside, seat, sides, recording: RECORDING.load(Ordering::SeqCst), px: n * k });
+            rt.SetTransform(&base);
+            rt.PopAxisAlignedClip();
+        }
+        if let Some(pl) = pill { rt.SetTransform(&card); self.draw_notice_content(pl); }
         // Recording: a red dot at the closed notch's right end. The open panel marks its Meeting tab instead
         // (labs.js): at that size a dot halfway down the side looks lost.
-        let shut = 1.0 - smooth(self.open.x / 0.5);
+        let shut = 1.0 - smooth(self.opened() / 0.5);
         if RECORDING.load(Ordering::SeqCst) && shut > 0.01 {
             rt.SetTransform(&base);
-            let r = (h * 0.16).clamp(3.0, 5.0);
+            let r = (h * 0.16).clamp(3.0 * n, 5.0 * n);
             if let Some(b) = self.brush(0xff453a, shut) { rt.FillEllipse(&D2D1_ELLIPSE { point: pt(mid + w / 2.0 - r * 3.2, top + h / 2.0), radiusX: r, radiusY: r }, &b); }
         }
         rt.SetTransform(&identity);
@@ -1695,6 +1722,21 @@ impl Ui {
         let src = POINT { x: bx0, y: 0 };
         let _ = UpdateLayeredWindow(self.hwnd, None, Some(&pos), Some(&size), self.mem, Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
         if !IsWindowVisible(self.hwnd).as_bool() { let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); }
+    }
+    /// The Home tab as a loading skeleton (panel px, see HOME), breathing slowly.
+    unsafe fn draw_skeleton(&self, a: f32) {
+        let breath = 0.5 + 0.5 * (self.mascot.clock() as f32 * 4.0).sin();
+        let (Some(grey), Some(line)) = (self.brush(0xffffff, a * lerp(0.11, 0.17, breath)), self.brush(0xffffff, a * 0.07)) else { return };
+        let rt = &self.rt;
+        let block = |(x, y, w, h, r): (f32, f32, f32, f32, f32)| rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(x, y, x + w, y + h), radiusX: r, radiusY: r }, &grey);
+        for b in HOME { block(b); }
+        // The weekdays, then five weeks.
+        for day in 0..42 { let (x, y) = (272.0 + 29.4 * (day % 7) as f32, 100.0 + 18.6 * (day / 7) as f32); block(if day < 7 { (x - 4.0, y - 3.0, 8.0, 6.0, 2.0) } else { (x - 8.0, y - 5.0, 16.0, 10.0, 3.0) }); }
+        for x in [246.0, 476.0] { rt.FillRectangle(&rect(x, 66.0, x + 1.0, 200.0), &line); }
+        // The dial: the upper half of a ring.
+        rt.PushAxisAlignedClip(&rect(500.0, 120.0, 680.0, 204.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        rt.DrawEllipse(&D2D1_ELLIPSE { point: pt(591.0, 204.0), radiusX: 69.0, radiusY: 69.0 }, &grey, 18.0, None);
+        rt.PopAxisAlignedClip();
     }
     /// The reminder's pill, in the notch's black.
     unsafe fn draw_notice_shape(&self, (cx, y, pw, ph, r, alpha, _): (f32, f32, f32, f32, f32, f32, f32)) {
@@ -1750,7 +1792,8 @@ impl Ui {
         let tile = |mx: f32, my: f32, d: f32, r: f32, hex: u32| { if let Some(b) = self.brush(hex, a) { rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(mx - d / 2.0, my - d / 2.0, mx + d / 2.0, my + d / 2.0), radiusX: r, radiusY: r }, &b); } };
         // The time the notice stays: a green ring that runs down, from the top clockwise.
         let countdown = |mx: f32, my: f32, r: f32| {
-            let base = (1.0 - note.at.elapsed().as_secs_f32() / (note.hold_ms as f32 / 1000.0)).clamp(0.0, 1.0);
+            // The sample has no time of its own: a full ring.
+            let base = if note.label == SAMPLE { 1.0 } else { (1.0 - note.at.elapsed().as_secs_f32() / (note.hold_ms as f32 / 1000.0)).clamp(0.0, 1.0) };
             let frac = lerp(note.refill, base, smooth((note.merged.elapsed().as_secs_f32() / 0.45).min(1.0)));
             let dot = D2D1_ELLIPSE { point: pt(mx, my), radiusX: r, radiusY: r };
             if let Some(b) = self.brush(0xffffff, 0.12 * a) { rt.DrawEllipse(&dot, &b, 3.0, None); }
@@ -1986,57 +2029,6 @@ impl Ui {
         }
         rt.PopAxisAlignedClip();
     }
-    /// The face: ui/mascot.js drew it in a 160x70 SVG shown at 154x68, centred on the mini notch.
-    unsafe fn draw_mascot(&self, base: Matrix3x2, alpha: f32, grow: f32, dy: f32, mouth: f32) {
-        let (pop, pop_y, pop_a) = self.mascot.pop();
-        let pop = pop * grow;
-        let alpha = alpha * pop_a;
-        if alpha < 0.01 { return; }
-        let k = 154.0 / 160.0;
-        let svg = mul(mul(mul(mul(translate(-80.0, -35.0), scale(pop, pop)), translate(80.0, 35.0 + pop_y)), scale(k, k)), mul(translate(anchor(self.align) - 77.0, dy - 2.0 + (68.0 - 70.0 * k) / 2.0), base));
-        let f = self.mascot.face;
-        let rig = mul(mul(mul(mul(translate(-80.0, -34.0), scale(f.sx, f.sy)), rotate(f.roll)), translate(80.0 + f.x, 34.0 + f.y)), svg);
-        let Some(white) = self.brush(0xffffff, alpha) else { return };
-        let lid = 0.24 + 0.76 * self.lid;
-        for (cx, open, tilt, wink) in [(42.0, f.open + f.asym, f.roll * 0.07, f.wink), (118.0, f.open - f.asym, -f.roll * 0.07, 0.0)] {
-            let p = eye_points(cx, 31.0, open, tilt, wink);
-            let Ok(g) = self.d2d.CreatePathGeometry() else { continue };
-            let Ok(s) = g.Open() else { continue };
-            s.BeginFigure(pt(p[0].0, p[0].1), D2D1_FIGURE_BEGIN_HOLLOW);
-            s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: pt(p[1].0, p[1].1), point2: pt(p[2].0, p[2].1), point3: pt(p[3].0, p[3].1) });
-            s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: pt(p[4].0, p[4].1), point2: pt(p[5].0, p[5].1), point3: pt(p[6].0, p[6].1) });
-            s.EndFigure(D2D1_FIGURE_END_OPEN);
-            let _ = s.Close();
-            self.rt.SetTransform(&mul(mul(mul(translate(0.0, -31.0), scale(1.0, lid)), translate(0.0, 31.0)), rig));
-            let w = wink.clamp(0.0, 1.0);
-            self.rt.DrawGeometry(&g, &white, (9.0 + 5.0 * open.clamp(0.0, 1.0)) * (1.0 - w) + 9.0 * w, &self.stroke);
-        }
-        let half = 16.0 - 7.0 * f.hum;
-        if let Ok(g) = self.d2d.CreatePathGeometry() {
-            if let Ok(s) = g.Open() {
-                s.BeginFigure(pt(80.0 - half, 39.0), D2D1_FIGURE_BEGIN_HOLLOW);
-                s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: pt(80.0 - half * 0.6, 39.0 + f.smile), point2: pt(80.0 + half * 0.6, 39.0 + f.smile), point3: pt(80.0 + half, 39.0) });
-                s.EndFigure(D2D1_FIGURE_END_OPEN);
-                let _ = s.Close();
-                self.rt.SetTransform(&rig);
-                if let Some(m) = self.brush(0xffffff, alpha * mouth) { self.rt.DrawGeometry(&g, &m, 3.8 + f.hum * 1.2, &self.stroke); }
-            }
-        }
-        // Music notes float up beside the face while it listens.
-        if let Some(note) = &self.note {
-            let m = &self.mascot;
-            for n in &m.notes {
-                let age = m.clock - n.born;
-                let u = age / 4.6;
-                let a = (age / 0.5).min(1.0).min((4.6 - age) / 1.2).max(0.0) * 0.7 * m.note_alpha * alpha;
-                let Some(b) = self.brush(0xececee, a) else { continue };
-                let t = mul(mul(scale(0.65, 0.65), rotate(n.side * (12.0 - 24.0 * u))), translate(80.0 + n.side * (86.0 + (u * 4.0).sin() * 3.0), 62.0 - u * 53.0));
-                self.rt.SetTransform(&mul(t, svg));
-                self.rt.DrawGeometry(note, &b, 2.6, &self.stroke);
-            }
-        }
-        self.rt.SetTransform(&base);
-    }
 }
 
 #[cfg(test)]
@@ -2078,61 +2070,67 @@ mod tests {
         assert_eq!(split_clock("Time for a break.", "x"), ("Time for a break.".to_string(), None));
     }
     #[test]
-    fn eyes_close_into_a_dot_open_upward_and_wink() {
-        let open = eye_points(42.0, 31.0, 1.0, 0.0, 0.0);
-        assert!((open[0].0 - 42.0).abs() < 0.01 && open[0].1 < open[6].1, "fully open: a vertical stroke");
-        let shut = eye_points(42.0, 31.0, 0.0, 0.0, 0.0);
-        assert!(shut[0].0 < 33.0 && shut[6].0 > 51.0 && shut[3].1 > 31.0, "closed: a smile curve");
-        let wink = eye_points(42.0, 31.0, 1.0, 0.0, 1.0);
-        assert_eq!((wink[3].0, wink[0].0, wink[6].0), (51.0, 33.0, 33.0), "winking: a > chevron");
-    }
-    #[test]
-    fn the_rig_settles_listens_and_greets() {
-        let mut m = Mascot::new();
-        m.hidden = false;
-        for _ in 0..300 { m.step(1.0 / 60.0, false); }
-        assert!(m.face.open > 0.9 && m.face.smile > 7.0, "awake at rest");
-        for _ in 0..240 { m.step(1.0 / 60.0, true); }
-        assert!(m.face.open < 0.2, "eyes closed while listening to music");
-        assert!(m.note_alpha > 0.9 && !m.notes.is_empty(), "notes float up");
-        m.greet();
-        let mut peak: f32 = 0.0;
-        for _ in 0..90 { m.step(1.0 / 60.0, true); peak = peak.max(m.face.wink); }
-        assert!(peak > 0.9 && m.face.open > 0.8, "the greeting winks with the music playing (calm wins)");
-        for _ in 0..240 { m.step(1.0 / 60.0, false); }
-        assert!(m.face.wink < 0.05, "and the wink goes away");
-        assert_eq!(m.pop(), (1.0, 0.0, 1.0));
-    }
-    #[test]
     fn the_notch_hangs_from_the_left_centre_or_right_and_grows_inward() {
         let screen = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
         for align in [Align::Left, Align::Center, Align::Right] {
-            let (fit, origin, size) = layout(screen, 1.0, align, 0.85);
-            assert_eq!(fit, 0.85);
+            let (scales, origin, size) = layout(screen, 1.0, align, [0.85; 3]);
+            assert_eq!(scales, [0.85, 1.0, 1.0]);
             assert!(origin.0 >= 0 && origin.0 + size.0 <= 1920 && origin.1 == 0, "{align:?} stays on the screen");
             // The panel fills the canvas whatever the position, the mini notch does not move while it grows.
-            assert_eq!(center(align, PANEL.0), MID);
-            let (small, big) = (center(align, COMPACT.0), center(align, 500.0));
-            assert_eq!(small, anchor(align));
+            assert_eq!(center(align, PANEL.0, 1.0), MID);
+            let (small, big) = (center(align, COMPACT.0, 1.0), center(align, 500.0, 1.0));
+            assert_eq!(small, anchor(align, 1.0));
             assert!((small - COMPACT.0 / 2.0 - (big - 250.0)).abs() < 0.01 || align == Align::Center || align == Align::Right, "left edge fixed");
             assert!(((small + COMPACT.0 / 2.0) - (big + 250.0)).abs() < 0.01 || align != Align::Right, "right edge fixed");
         }
-        let (_, left, size) = layout(screen, 1.0, Align::Left, 0.85);
-        let (_, right, _) = layout(screen, 1.0, Align::Right, 0.85);
+        let (_, left, size) = layout(screen, 1.0, Align::Left, [0.85; 3]);
+        let (_, right, _) = layout(screen, 1.0, Align::Right, [0.85; 3]);
         assert_eq!((left.0, right.0 + size.0), (20, 1900));
-        assert_eq!(layout(screen, 1.0, Align::Center, 0.85).1 .0, (1920 - size.0) / 2);
+        assert_eq!(layout(screen, 1.0, Align::Center, [0.85; 3]).1 .0, (1920 - size.0) / 2);
     }
     #[test]
     fn a_second_display_and_a_narrow_one_are_respected() {
         let second = RECT { left: 1920, top: 0, right: 1920 + 2560, bottom: 1440 };
-        let (fit, origin, size) = layout(second, 1.5, Align::Right, 0.64);
+        let ([fit, ..], origin, size) = layout(second, 1.5, Align::Right, [0.64; 3]);
         assert_eq!(fit, 0.64);
         assert_eq!(origin.0 + size.0, 1920 + 2560 - 30, "20 dip gap at 150%");
         let narrow = RECT { left: 0, top: 0, right: 600, bottom: 800 };
-        let (fit, origin, size) = layout(narrow, 1.0, Align::Left, 0.85);
+        let ([fit, ..], origin, size) = layout(narrow, 1.0, Align::Left, [0.85; 3]);
         assert!(fit < 0.85 && origin.0 >= 0 && origin.0 + size.0 <= 600, "shrinks to fit instead of running off the screen");
         assert!((size_scale(0) - 0.64).abs() < 1e-6 && (size_scale(100) - 0.85).abs() < 1e-6 && size_scale(500) == size_scale(100));
         assert!(size_scale(0) < size_scale(50) && size_scale(50) < size_scale(100), "in between is in between");
+    }
+    #[test]
+    fn the_three_sizes_are_independent_and_stay_on_the_canvas() {
+        let screen = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let (small, large) = (size_scale(0), size_scale(100));
+        for align in [Align::Left, Align::Center, Align::Right] {
+            for scales in [[small; 3], [large, small, small], [small, large, small], [small, small, large], [large, small, large], [large; 3]] {
+                let ([fit, notch, card], _, (cw, ch)) = layout(screen, 1.0, align, scales);
+                // Each part is drawn at its own size, whatever the others are.
+                assert!((fit - scales[1]).abs() < 1e-6 && (fit * notch - scales[0]).abs() < 1e-6 && (fit * card - scales[2]).abs() < 1e-6, "{scales:?}");
+                // The mini notch with its wings, and the widest notice, are never cut off at the sides.
+                let (w, h, _, _, ear, _) = notch_shape(0.0, 0.0, 0.0, 0.0, notch);
+                assert!((w * fit - COMPACT.0 * scales[0]).abs() < 0.01 && (h * fit - COMPACT.1 * scales[0]).abs() < 0.01);
+                let c = center(align, w, notch);
+                assert!((c - anchor(align, notch)).abs() < 0.01, "the face sits in the middle of the notch");
+                assert!(c - w / 2.0 - ear >= -0.01 && c + w / 2.0 + ear <= CW + 0.01, "{align:?} {scales:?}");
+                assert!((NOTICE.0 + 104.0) * card + 2.0 * EAR * card <= CW);
+                // The tallest chat card under the tallest panel still fits.
+                assert!((PANEL.1 + TALLEST + (NOTICE_GAP + 275.0) * card) * fit <= ch as f32 && (CW * fit - cw as f32).abs() < 1.0);
+                // The panel does not depend on the other two, every frame of the way there is drawable.
+                assert_eq!(notch_shape(1.0, 0.5, 0.0, 0.0, notch), notch_shape(1.0, 0.5, 0.0, 0.0, 1.0));
+                assert_eq!(notch_shape(0.3, 0.0, 0.0, 0.0, notch).4, EAR, "the page's own wings from the moment it shows");
+                for i in 0..=100 {
+                    let t = i as f32 / 100.0;
+                    for (_, h, r, _, ear, tr) in [notch_shape(t, 0.0, 0.0, 0.0, notch), notch_shape(t, 0.0, 1.0, 0.0, notch), notch_shape(0.0, 0.0, t, 0.0, notch), notch_shape(0.0, 0.0, 1.0, t, notch)] {
+                        assert!(r > 0.0 && ear >= 0.0 && ear + r <= h + 1e-3 && tr + r <= h + 1e-3, "{scales:?} {i}%");
+                    }
+                }
+            }
+        }
+        // The same size for all three is exactly the one size of before.
+        assert_eq!(layout(screen, 1.0, Align::Left, [large; 3]), ([0.85, 1.0, 1.0], (20, 0), (633, 791)));
     }
     #[test]
     fn the_bump_slides_down_when_nothing_was_on_screen() {
@@ -2147,13 +2145,13 @@ mod tests {
     #[test]
     fn the_tray_opened_from_the_top_bump_hangs_from_the_top_with_its_wings() {
         // At rest: a small flat bump flush with the top; the mini notch and the panel hang from there too.
-        assert_eq!(notch_shape(0.0, 0.0, 1.0, 0.0), (BUMP.0, BUMP.1, BUMP.2, 0.0, BUMP.2, 0.0));
-        let (w, _, _, top, ear, tr) = notch_shape(0.0, 0.0, 0.0, 0.0);
+        assert_eq!(notch_shape(0.0, 0.0, 1.0, 0.0, 1.0), (BUMP.0, BUMP.1, BUMP.2, 0.0, BUMP.2, 0.0));
+        let (w, _, _, top, ear, tr) = notch_shape(0.0, 0.0, 0.0, 0.0, 1.0);
         assert!((w - COMPACT.0).abs() < 0.01 && top == 0.0 && ear == EAR && tr == 0.0);
         // Bump straight to the Tray: once the panel is under way it has full wings, whatever the bump spring says.
         for edge in [1.0, 0.8, 0.5, 0.2] {
             for open in [0.3, 0.5, 0.8, 1.0, 1.05] {
-                let (w, h, r, top, ear, tr) = notch_shape(open, 0.0, edge, 0.0);
+                let (w, h, r, top, ear, tr) = notch_shape(open, 0.0, edge, 0.0, 1.0);
                 assert!(top == 0.0 && ear == EAR && tr == 0.0, "edge {edge} open {open}");
                 assert!(w > BUMP.0 && h > BUMP.1 && r > 0.0 && ear + r <= h + 1e-4, "edge {edge} open {open}: {w}x{h} r{r}");
             }
@@ -2161,26 +2159,26 @@ mod tests {
         // Every frame of either growth is a drawable outline.
         for i in 0..=100 {
             let t = i as f32 / 100.0;
-            for (_, h, r, _, ear, _) in [notch_shape(t, 0.0, 1.0, 0.0), notch_shape(0.0, 0.0, t, 0.0)] { assert!(r > 0.0 && ear + r <= h + 1e-4, "step {i}%"); }
+            for (_, h, r, _, ear, _) in [notch_shape(t, 0.0, 1.0, 0.0, 1.0), notch_shape(0.0, 0.0, t, 0.0, 1.0)] { assert!(r > 0.0 && ear + r <= h + 1e-4, "step {i}%"); }
         }
         // The full panel is the same from every start.
-        assert_eq!(notch_shape(1.0, 0.0, 0.6, 0.0), notch_shape(1.0, 0.0, 0.0, 0.0));
+        assert_eq!(notch_shape(1.0, 0.0, 0.6, 0.0, 1.0), notch_shape(1.0, 0.0, 0.0, 0.0, 1.0));
         // A file drag turns the bump into the floating capsule, every frame of it drawable; an opening tray leaves it behind.
-        assert_eq!(notch_shape(0.0, 0.0, 1.0, 1.0), (OFFER.0, OFFER.1, OFFER.1 / 2.0, CAPSULE.2, 0.0, OFFER.1 / 2.0));
+        assert_eq!(notch_shape(0.0, 0.0, 1.0, 1.0, 1.0), (OFFER.0, OFFER.1, OFFER.1 / 2.0, CAPSULE.2, 0.0, OFFER.1 / 2.0));
         // Including the bounce past 1.
         for i in 0..=115 {
-            let (_, h, r, _, ear, tr) = notch_shape(0.0, 0.0, 1.0, i as f32 / 100.0);
+            let (_, h, r, _, ear, tr) = notch_shape(0.0, 0.0, 1.0, i as f32 / 100.0, 1.0);
             assert!((ear < 0.05 || tr == 0.0) && ear + r <= h + 1e-4 && tr + r <= h + 1e-4, "offer {i}%: h{h} r{r} ear{ear} tr{tr}");
         }
-        assert_eq!(notch_shape(1.0, 0.0, 1.0, 1.0), notch_shape(1.0, 0.0, 0.0, 0.0));
+        assert_eq!(notch_shape(1.0, 0.0, 1.0, 1.0, 1.0), notch_shape(1.0, 0.0, 0.0, 0.0, 1.0));
     }
     #[test]
-    fn the_eyes_follow_the_shape() {
+    fn the_eyes_sit_in_the_middle_of_the_shape() {
         assert_eq!(face_in(0.0, BUMP.1).3, 0.0, "no eyes in the bump");
-        let (size, _, mouth, room) = face_in(CAPSULE.2, OFFER.1);
-        assert!((size - 0.37).abs() < 1e-4 && mouth == 0.0 && room == 1.0, "just the eyes in the capsule");
-        let (size, dy, mouth, room) = face_in(0.0, COMPACT.1);
-        assert!(size == 1.0 && dy.abs() < 1e-4 && mouth == 1.0 && room == 1.0, "the whole face where it rests");
+        let (size, _, beside, room) = face_in(CAPSULE.2, OFFER.1);
+        assert!((size - 0.37).abs() < 1e-4 && beside == 0.0 && room == 1.0, "just the eyes in the capsule");
+        let (size, dy, beside, room) = face_in(0.0, COMPACT.1);
+        assert!(size == 1.0 && dy.abs() < 1e-4 && beside == 1.0 && room == 1.0, "the whole face where it rests");
     }
     #[test]
     fn a_drag_is_not_a_click() {

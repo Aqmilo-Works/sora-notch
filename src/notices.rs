@@ -73,9 +73,9 @@ pub fn agent_ask(app: &AppHandle, title: &str, detail: &str, id: &str) {
     let _ = app.state::<Notices>().display.send(Notice { kind: "agent", title: title.into(), detail: detail.into(), target: format!("agent-ask:{id}"), ..Default::default() });
 }
 /// Receiving files with LocalSend (lan_receive.rs): `step` "ask" (with Accept / Deny for request `id`), "busy" (a bar
-/// that follows the transfer until it ends) or "done".
+/// that follows the transfer until it ends) or "done" (with a request's id: it takes the place of that request's card).
 pub fn receive(app: &AppHandle, step: &str, id: &str, title: &str, detail: &str) {
-    let target = if step == "ask" { format!("ls-ask:{id}") } else { format!("ls-{step}") };
+    let target = if id.is_empty() { format!("ls-{step}") } else { format!("ls-{step}:{id}") };
     let receive = if step == "ask" { format!("ask:{id}") } else { step.to_string() };
     let _ = app.state::<Notices>().display.send(Notice { kind: "receive", title: title.into(), detail: detail.into(), target, receive, ..Default::default() });
 }
@@ -279,7 +279,14 @@ pub fn notice_ready(window: WebviewWindow, extra: Option<f64>, wider: Option<f64
     let monitors = window.available_monitors().map_err(crate::err)?;
     let monitor = monitors.get(placement.monitor).cloned().or(window.primary_monitor().map_err(crate::err)?)
         .ok_or("Monitor not found")?;
-    let dpi = monitor.scale_factor();
+    let screen = monitor.scale_factor();
+    // Settings > Notch > Notifications shrinks this window too (100 % is its full size). Zoomed, the page's px are `dpi`.
+    #[cfg(win)]
+    let zoom = (crate::notch_ui::size_scale(crate::desktop::notch_sizes(app)[2]) / crate::notch_ui::size_scale(100)) as f64;
+    #[cfg(not(win))]
+    let zoom = 1.0;
+    if zoom != 1.0 { window.set_zoom(zoom).map_err(crate::err)?; }
+    let dpi = screen * zoom;
     let size = notice_dims(app);
     let width = ((size.0 + wider.unwrap_or(0.0).clamp(0.0, 120.0)) * dpi).round().min(monitor.size().width as f64).max(1.0) as u32;
     let native = crate::notch_ui::enabled().then(crate::notch_ui::notch_geometry).flatten();
@@ -290,7 +297,7 @@ pub fn notice_ready(window: WebviewWindow, extra: Option<f64>, wider: Option<f64
         let hidden = app.state::<crate::desktop::Desktop>().suppressed.load(std::sync::atomic::Ordering::SeqCst);
         let notch_height = if hidden { 18.0 } else if placement.expanded || app.get_webview_window("panel").is_some_and(|w| w.is_visible().unwrap_or(false)) { 234.0 * 0.85 } else { 64.0 * 0.85 };
         ((monitor.position().x + (monitor.size().width as i32 - width as i32) / 2,
-          monitor.position().y + crate::platform::top_inset(&monitor) + ((placement.top.min(80) as f64 + notch_height + 4.0) * dpi).round() as i32),
+          monitor.position().y + crate::platform::top_inset(&monitor) + ((placement.top.min(80) as f64 + notch_height + 4.0) * screen).round() as i32),
          serde_json::json!({ "native": false }))
     };
     window.set_size(PhysicalSize::new(width, height)).map_err(crate::err)?;

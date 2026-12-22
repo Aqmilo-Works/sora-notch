@@ -58,7 +58,7 @@ fn seen_before(key: String) -> bool {
 }
 /// Replies sent in the last minute (chat key, when), for `pace`.
 static SENT: Mutex<VecDeque<(String, std::time::Instant)>> = Mutex::new(VecDeque::new());
-/// Sends at a person's pace, for WhatsApp and Telegram alike: one per chat every 1.5 s, at most 20 a minute in all.
+/// Sends at a person's pace: one per chat every 1.5 s, at most 20 a minute in all.
 /// Bursts are what gets accounts flagged as bots.
 pub fn pace(key: &str) -> Result<(), String> {
     let now = std::time::Instant::now();
@@ -74,7 +74,7 @@ pub fn pace(key: &str) -> Result<(), String> {
 pub fn chat_typing(key: String, on: bool) {
     if let Some(chat) = key.strip_prefix("wa:") {
         if CHATS.lock().ok().is_some_and(|c| c.as_ref().is_some_and(|c| c.contains_key(chat))) && linked() { let _ = write(&json!({ "op": "typing", "chat": chat, "on": on })); }
-    } else if let Some(chat) = key.strip_prefix("tg:") { crate::telegram::typing(chat, on); }
+    }
 }
 pub fn backoff(n: u64) -> Duration { Duration::from_secs(match n { 0 => 5, 1 => 30, 2 => 120, _ => 300 }) }
 
@@ -292,9 +292,9 @@ pub async fn wa_send(chat: String, text: String) -> Result<(), String> {
         Err(_) => Err("No answer from WhatsApp. The message may not have been sent.".into()),
     }
 }
-/// A notice target that can be answered from Sora: a linked WhatsApp chat ("wa:") or a Telegram one ("tg:").
-pub fn is_reply_target(target: &str) -> bool { target.starts_with("wa:") || target.starts_with("tg:") }
-/// A notice was clicked: the panel opens the chat history with this chat's reply box (`key` "wa:<id>" or "tg:<id>"),
+/// A notice target that can be answered from Sora: a linked WhatsApp chat ("wa:").
+pub fn is_reply_target(target: &str) -> bool { target.starts_with("wa:") }
+/// A notice was clicked: the panel opens the chat history with this chat's reply box (`key` "wa:<id>"),
 /// or on one side of it ("cat:ai" / "cat:social").
 pub fn want_reply(app: &AppHandle, key: &str) {
     if let Ok(mut p) = PENDING.lock() { *p = Some(key.to_string()); }

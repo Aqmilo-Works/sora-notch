@@ -6,6 +6,9 @@
 //! Endpoints (HTTPS on port 53317, Sora's own self-signed certificate; its SHA-256 is the fingerprint):
 //! POST /api/localsend/v2/register, GET /api/localsend/v2/info, POST /api/localsend/v2/prepare-upload,
 //! POST /api/localsend/v2/upload?sessionId&fileId&token, POST /api/localsend/v2/cancel?sessionId.
+//!
+//! Android phones can send with Quick Share too (quick_share/receive.rs speaks it): same question, same progress notice,
+//! same Downloads and Tray, and still one transfer at a time.
 use rustls::{pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer}, ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{json, Value};
 use std::{collections::HashMap, io::{BufRead, BufReader, Read, Write}, net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket},
@@ -35,7 +38,8 @@ pub fn active() -> bool { crate::peer::active() || SESSION.lock().is_ok_and(|s| 
 /// Accept (true) or Deny on the notice of request `id`.
 pub fn decide(id: &str, accept: bool) {
     crate::peer::decide(id, accept);
-    if let Ok(mut a) = ASKING.lock() { if a.as_ref().is_some_and(|(i, _)| i == id) { if let Some((_, tx)) = a.take() { let _ = tx.send(accept); } } }
+    // The question keeps its place until asked(): no other sender gets in between an Accept and its session.
+    if let Ok(a) = ASKING.lock() { if let Some((_, tx)) = a.as_ref().filter(|(i, _)| i == id) { let _ = tx.send(accept); } }
 }
 #[tauri::command]
 pub fn receive_decide(id: String, accept: bool) { decide(&id, accept); }
@@ -77,14 +81,23 @@ pub(crate) fn unique(dir: &Path, name: &str) -> PathBuf {
 pub(crate) fn size_text(b: u64) -> String { if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else if b >= 1 << 20 { format!("{:.1} MB", b as f64 / (1u64 << 20) as f64) } else { format!("{} KB", b.div_ceil(1024)) } }
 fn files_text(n: usize) -> String { if n == 1 { "1 file".into() } else { format!("{n} files") } }
 
+/// This PC's name on phones and other devices.
+fn alias() -> String {
+    let host = std::env::var("COMPUTERNAME").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| if cfg!(win) { "PC".into() } else { "Mac".into() });
+    format!("Sora · {host}")
+}
 /// Sora as LocalSend sees it.
 fn identity(app: &AppHandle) -> Value {
     let id = app.state::<crate::lan_send::Network>().id().to_string();
-    let host = std::env::var("COMPUTERNAME").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| if cfg!(win) { "PC".into() } else { "Mac".into() });
-    json!({"alias": format!("Sora · {host}"), "version": "2.1", "deviceModel": "Sora", "deviceType": "desktop", "fingerprint": id, "port": PORT, "protocol": "https", "download": false})
+    json!({"alias": alias(), "version": "2.1", "deviceModel": "Sora", "deviceType": "desktop", "fingerprint": id, "port": PORT, "protocol": "https", "download": false})
 }
 
 pub fn start(app: &AppHandle) {
+    // Quick Share first: it has its own port, so it works when another program holds LocalSend's.
+    if let Ok(dir) = app.path().download_dir() {
+        let a = app.clone();
+        crate::quick_share::receive::listen(&alias(), dir, move || desk(&a));
+    }
     let net = app.state::<crate::lan_send::Network>();
     let (cert, key) = (net.cert().to_vec(), net.key().to_vec());
     let Ok(config) = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions()
@@ -105,6 +118,10 @@ fn multicast(packet: &[u8]) {
     for ip in lan_v4() {
         if let Ok(s) = UdpSocket::bind((ip, 0)) { let s = socket2::Socket::from(s); let _ = s.set_multicast_if_v4(&ip); let _ = s.send_to(packet, &SocketAddr::from((GROUP, PORT)).into()); }
     }
+}
+/// An address on the local network (or this PC), not one from the internet.
+pub(crate) fn local_peer(ip: std::net::IpAddr) -> bool {
+    match ip { std::net::IpAddr::V4(v) => v.is_private() || v.is_link_local() || v.is_loopback(), std::net::IpAddr::V6(v) => v.is_loopback() || (v.segments()[0] & 0xffc0) == 0xfe80 }
 }
 /// Says hello once (open LocalSend apps list Sora), then answers every LocalSend app that looks for devices.
 fn announce_and_answer(app: &AppHandle) {
@@ -214,7 +231,7 @@ fn serve(listener: TcpListener, config: Arc<ServerConfig>, app: AppHandle) {
     let active = Arc::new(AtomicUsize::new(0));
     for tcp in listener.incoming().flatten() {
         // Only the local network: never a request from the internet that got through a forwarded port.
-        if !tcp.peer_addr().is_ok_and(|a| match a.ip() { std::net::IpAddr::V4(v) => v.is_private() || v.is_link_local() || v.is_loopback(), std::net::IpAddr::V6(v) => v.is_loopback() || (v.segments()[0] & 0xffc0) == 0xfe80 }) { continue; }
+        if !tcp.peer_addr().is_ok_and(|a| local_peer(a.ip())) { continue; }
         if active.load(Ordering::SeqCst) >= MAX_CONNECTIONS { continue; }
         active.fetch_add(1, Ordering::SeqCst);
         let (config, app, active) = (config.clone(), app.clone(), active.clone());
@@ -259,9 +276,81 @@ fn handle<S: Read + Write>(app: &AppHandle, r: &mut BufReader<S>, req: &Request)
     }
 }
 
+/// Puts the Accept / Deny notice up and returns its id and where the answer arrives. One question or transfer at a time,
+/// whichever way the sender came: None while there is one.
+fn ask(app: &AppHandle, title: &str, detail: &str) -> Option<(String, mpsc::Receiver<bool>)> {
+    let id = token();
+    let (tx, rx) = mpsc::channel();
+    {
+        let mut a = ASKING.lock().ok()?;
+        if a.is_some() || SESSION.lock().map_or(true, |s| s.is_some()) { return None; }
+        *a = Some((id.clone(), tx));
+    }
+    crate::notices::receive(app, "ask", &id, title, detail);
+    Some((id, rx))
+}
+/// The question `id` is settled.
+fn asked(id: &str) {
+    if let Ok(mut a) = ASKING.lock() { if a.as_ref().is_some_and(|(i, _)| i == id) { *a = None; } }
+}
+/// Accepted: opens the session and its progress notice, and returns the session's id.
+fn begin(app: &AppHandle, from: &str, files: HashMap<String, File>) -> String {
+    let id = token();
+    let (count, total) = (files.len(), files.values().map(|f| f.size).sum::<u64>());
+    if let Ok(mut s) = SESSION.lock() { *s = Some(Session { id: id.clone(), from: from.to_string(), files, total, got: 0, shown: Instant::now() }); }
+    if let Ok(mut st) = STATUS.lock() { *st = (format!("0 of {} · 0 of {}", count, size_text(total)), 0.0); }
+    crate::notices::receive(app, "busy", "", &format!("Receiving from {from}"), &format!("0 of {}", files_text(count)));
+    // A sender that never sends (closed the app) does not keep the PC busy: the session ends after a quiet minute.
+    let (a, sid) = (app.clone(), id.clone());
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(15));
+        let idle = SESSION.lock().ok().and_then(|s| s.as_ref().filter(|s| s.id == sid).map(|s| s.shown.elapsed()));
+        match idle { None => break, Some(t) if t > Duration::from_secs(90) => { finish(&a, &sid, true); break; } _ => {} }
+    });
+    id
+}
+
+/// Where a Quick Share transfer asks, shows progress and keeps its files.
+pub(crate) fn desk(app: &AppHandle) -> impl crate::quick_share::receive::Desk {
+    QuickDesk { app: app.clone(), from: String::new(), files: Vec::new(), ask: String::new(), session: String::new(), shown: Instant::now() }
+}
+/// A Quick Share transfer (quick_share/receive.rs), shown and kept like a LocalSend one.
+struct QuickDesk { app: AppHandle, from: String, files: Vec<(String, u64)>, ask: String, session: String, shown: Instant }
+impl crate::quick_share::receive::Desk for QuickDesk {
+    fn ask(&mut self, offer: &crate::quick_share::receive::Offer) -> Option<mpsc::Receiver<bool>> {
+        (self.from, self.files) = (offer.from.clone(), offer.files.clone());
+        let total: u64 = self.files.iter().map(|f| f.1).sum();
+        let mut detail = format!("{} · {}", files_text(self.files.len()), size_text(total));
+        if !offer.code.is_empty() { detail = format!("Code {} · {detail}", offer.code); }
+        let (id, rx) = ask(&self.app, &format!("{} wants to send", self.from), &detail)?;
+        self.ask = id;
+        Some(rx)
+    }
+    fn start(&mut self) {
+        let files = self.files.iter().enumerate().map(|(i, (name, size))| (i.to_string(), File { name: name.clone(), size: *size, token: String::new(), done: false, path: None })).collect();
+        // The session first, then the question goes: no other sender slips in between.
+        self.session = begin(&self.app, &self.from, files);
+        asked(&self.ask);
+    }
+    fn got(&mut self, bytes: u64) {
+        add_got(&self.session, bytes);
+        if self.shown.elapsed() >= Duration::from_millis(150) { self.shown = Instant::now(); progress(&self.app, &self.session); }
+    }
+    fn file(&mut self, index: usize, path: PathBuf) {
+        if let Ok(mut s) = SESSION.lock() { if let Some(f) = s.as_mut().filter(|s| s.id == self.session).and_then(|s| s.files.get_mut(&index.to_string())) { (f.done, f.path) = (true, Some(path)); } }
+        progress(&self.app, &self.session);
+    }
+    fn end(&mut self, how: crate::quick_share::receive::End) {
+        use crate::quick_share::receive::End;
+        if !self.session.is_empty() { finish(&self.app, &self.session, how != End::Complete); return; }
+        asked(&self.ask);
+        // The phone gave up while the question was still up: this takes its place.
+        if how == End::Stopped { crate::notices::receive(&self.app, "done", &self.ask, "Nothing received", &format!("{} stopped sending", self.from)); }
+    }
+}
+
 /// A sender asks to send files: the notice asks, and only Accept opens a session.
 fn prepare(app: &AppHandle, body: &Value) -> (&'static str, Option<Value>) {
-    if SESSION.lock().map_or(true, |s| s.is_some()) || ASKING.lock().map_or(true, |a| a.is_some()) { return ("409 Conflict", None); }
     let from: String = body["info"]["alias"].as_str().unwrap_or("A device").chars().filter(|c| !c.is_control()).take(48).collect();
     let Some(list) = body["files"].as_object() else { return ("400 Bad Request", None) };
     if list.is_empty() { return ("204 No Content", None); }
@@ -273,26 +362,11 @@ fn prepare(app: &AppHandle, body: &Value) -> (&'static str, Option<Value>) {
         files.insert(id.clone(), File { name, size: f["size"].as_u64().unwrap_or(0), token: token(), done: false, path: None });
     }
     let total: u64 = files.values().map(|f| f.size).sum();
-    let ask = token();
-    let (tx, rx) = mpsc::channel();
-    if let Ok(mut a) = ASKING.lock() { *a = Some((ask.clone(), tx)); }
-    crate::notices::receive(app, "ask", &ask, &format!("{from} wants to send"), &format!("{} · {}", files_text(files.len()), size_text(total)));
-    let accepted = rx.recv_timeout(ASK_FOR).unwrap_or(false);
-    if let Ok(mut a) = ASKING.lock() { if a.as_ref().is_some_and(|(i, _)| *i == ask) { *a = None; } }
-    if !accepted { return ("403 Forbidden", None); }
-    let id = token();
+    let Some((asking, rx)) = ask(app, &format!("{from} wants to send"), &format!("{} · {}", files_text(files.len()), size_text(total))) else { return ("409 Conflict", None) };
+    if !rx.recv_timeout(ASK_FOR).unwrap_or(false) { asked(&asking); return ("403 Forbidden", None); }
     let tokens: serde_json::Map<String, Value> = files.iter().map(|(k, f)| (k.clone(), Value::String(f.token.clone()))).collect();
-    let count = files.len();
-    if let Ok(mut s) = SESSION.lock() { *s = Some(Session { id: id.clone(), from: from.clone(), files, total, got: 0, shown: Instant::now() }); }
-    if let Ok(mut st) = STATUS.lock() { *st = (format!("0 of {} · 0 of {}", count, size_text(total)), 0.0); }
-    crate::notices::receive(app, "busy", "", &format!("Receiving from {from}"), &format!("0 of {}", files_text(count)));
-    // A sender that never sends (closed the app) does not keep the PC busy: the session ends after a quiet minute.
-    let (a, sid) = (app.clone(), id.clone());
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(15));
-        let idle = SESSION.lock().ok().and_then(|s| s.as_ref().filter(|s| s.id == sid).map(|s| s.shown.elapsed()));
-        match idle { None => break, Some(t) if t > Duration::from_secs(90) => { finish(&a, &sid, true); break; } _ => {} }
-    });
+    let id = begin(app, &from, files);
+    asked(&asking);
     ("200 OK", Some(json!({ "sessionId": id, "files": tokens })))
 }
 

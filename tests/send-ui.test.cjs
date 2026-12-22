@@ -111,7 +111,7 @@ async function run(){
      const dozing=()=>page.evaluate(()=>[document.querySelectorAll('#contact-view .pc-middle .pc-face.sleep').length,document.querySelectorAll('#contact-view .pc-middle .pc-zz span').length]);assert.deepEqual(await dozing(),[1,3]);
      await page.evaluate(()=>{window.slow=true});await view.locator('.pc-middle .pc-pill').click();assert.equal(await view.locator('.pc-middle .pc-pill').textContent(),'Turning on…');assert.equal(await view.locator('.pc-middle .pc-pill').isDisabled(),true,'no second click');assert.deepEqual(await dozing(),[0,0],'awake while turning on');
      await page.waitForTimeout(250);assert.equal(await view.getAttribute('data-screen'),'off','stays on Turning on until it is really on');
-     await view.locator('.pc-middle .pc-pill').click({force:true});assert.equal(await page.evaluate(()=>window.enables),1);await page.evaluate(()=>{window.slow=false;window.release()});await screen('few',286);
+     await view.locator('.pc-middle .pc-pill').click({force:true});assert.equal(await page.evaluate(()=>window.enables),1);await page.evaluate(()=>{window.slow=false;window.release()});await screen('few',294);
      await page.waitForFunction(()=>document.querySelector('#contact-view .pc-tile[data-id=pc].online'));
      assert.equal(await view.locator('.pc-count,.pc-search,.pc-bar').count(),0,'no counter, no search');assert.deepEqual([await view.locator('.pc-title').textContent(),await view.locator('.pc-way-button').textContent(),await page.locator('#method-name').textContent()],['Direct Transfer','Contact','Contact']);
      assert.deepEqual(await page.evaluate(()=>[document.querySelector('#peer-off').hidden,getComputedStyle(document.querySelector('#notch .info-wrap')).display]),[false,'none'],'Turn off takes the place of (i)');
@@ -120,7 +120,7 @@ async function run(){
      // Twelve more: the grid, scrolling.
      await page.evaluate(()=>{window.peer.contacts=window.contacts.concat(Array.from({length:12},(_,i)=>({id:'x'+i,name:'Studio '+i})))});await peer('state',null);await screen('list',382);
      assert.equal(await view.locator('.pc-tile').count(),15);await page.waitForTimeout(600);await inside('many');await shot('many');
-     await page.evaluate(()=>{window.peer.contacts=window.contacts});await peer('state',null);await screen('few',286);
+     await page.evaluate(()=>{window.peer.contacts=window.contacts});await peer('state',null);await screen('few',294);
      // Nobody yet: a stack of faces and a plus, bare on the card, and either way in adds.
      await page.evaluate(()=>{window.peer.contacts=[]});await peer('state',null);await screen('empty',294);
      assert.equal(await view.locator('.pc-middle .pc-pill').count(),0,'the plus is the way to add');assert.equal(await view.locator('.pc-plus').evaluate(e=>getComputedStyle(e).animationName),'pc-beat');
@@ -130,10 +130,10 @@ async function run(){
      const [over,under]=await page.evaluate(()=>{const r=q=>document.querySelector('#contact-view'+q).getBoundingClientRect();return [r(' .pc-crowd').top-r(' .pc-head').bottom,r('').bottom-r(' .pc-middle strong').bottom]});assert.ok(Math.abs(over-under)<=2&&over>=18,'balanced: '+[over,under]);
      const off=await page.evaluate(()=>{const mid=q=>{const r=document.querySelector('#contact-view'+q).getBoundingClientRect();return r.left+r.width/2};return [mid(' .pc-stack')-mid(''),mid(' .pc-middle strong')-mid('')]});assert.ok(off.every(d=>Math.abs(d)<=1),'the faces and the words are on the middle: '+off);
      await view.locator('.pc-way-button').click();assert.ok(await page.evaluate(()=>{const r=q=>document.querySelector('#contact-view'+q).getBoundingClientRect();return r(' .pc-menu').bottom<=r('').bottom-4}),'the way menu fits the short card');await view.locator('.pc-way-button').click();await view.locator('.pc-crowd').click();await screen('share',433);await view.locator('.pc-head .pc-back').click();await screen('empty',294);
-     await page.evaluate(()=>{window.peer.contacts=window.contacts});await peer('state',null);await screen('few',286);
+     await page.evaluate(()=>{window.peer.contacts=window.contacts});await peer('state',null);await screen('few',294);
      // Add: the invite on one tab, theirs on the other.
      await view.locator('.pc-add').click();await screen('share',433);assert.equal(await view.locator('.pc-head .pc-back').isVisible(),true,'Back sits beside Done');
-     await view.locator('.pc-head .pc-back').click();await screen('few',286);await view.locator('.pc-add').click();await screen('share',433);await page.waitForFunction(()=>document.querySelector('#contact-view .pc-code strong').textContent.startsWith('sora1.1021c1f2'));
+     await view.locator('.pc-head .pc-back').click();await screen('few',294);await view.locator('.pc-add').click();await screen('share',433);await page.waitForFunction(()=>document.querySelector('#contact-view .pc-code strong').textContent.startsWith('sora1.1021c1f2'));
      assert.match(await view.locator('.pc-code strong').textContent(),/^sora1\.1021c1f2 ••• 9af3$/);assert.match(await view.locator('.pc-left').textContent(),/^Works once · (10:00|9:5\d) left$/);await page.waitForTimeout(600);await inside('share');await shot('share');
      const popping=()=>view.locator('.pc-ticket').evaluate(e=>e.getAnimations().some(a=>a.playState==='running'&&a.currentTime<a.effect.getComputedTiming().endTime));
      await view.locator('.pc-copy').click();await page.waitForTimeout(60);assert.equal(await popping(),false,'Copy does not pop the ticket again');
@@ -165,12 +165,12 @@ async function run(){
      await view.locator('.pc-connect').click();await page.waitForFunction(()=>window.added==='sora1.xyz.123456');
      await peer('pair',{id:'q1',code:'519495',name:'Laptop Kantor'});await screen('pair',332);assert.equal(await view.locator('.pc-digits').textContent(),'519495');assert.match(await view.locator('.pc-ask').textContent(),/Laptop Kantor/);assert.equal(await view.locator('.pc-face').first().isVisible(),false,'no mascot while pairing');await page.waitForTimeout(900);await inside('pair');await shot('pair');
      await view.locator('.pc-actions .pc-pill.main').click();assert.deepEqual(await page.evaluate(()=>window.confirmed),{id:'q1',yes:true});await peer('paired',{ok:true,name:'Laptop Kantor'});
-     await screen('few',286);await page.waitForFunction(()=>document.querySelector('#contact-view .pc-title').textContent==='Added Laptop Kantor');
+     await screen('few',294);await page.waitForFunction(()=>document.querySelector('#contact-view .pc-title').textContent==='Added Laptop Kantor');
      // Somebody offline: shown as such, nothing selected, the buttons only after the plane has come home.
      await page.waitForFunction(()=>document.querySelector('#contact-view .pc-tile[data-id=pc].online'));
      await view.locator('.pc-tile[data-id=mac] .pc-who').click();await screen('flight',350);await flight('offline');await page.waitForTimeout(400);assert.equal(await usable(),'');assert.equal(await view.locator('.pc-title').textContent(),'Not reachable');
      await page.waitForTimeout(1700);await shot('offline-flying');await page.waitForSelector('.pc-flight.still',{timeout:9000});await page.waitForTimeout(500);assert.equal(await usable(),'Back');assert.equal(await headline('offline'),'Offline');await inside('offline');await shot('offline');
-     await view.locator('.pc-below[data-for=offline] button').click();await screen('few',286);
+     await view.locator('.pc-below[data-for=offline] button').click();await screen('few',294);
      // Picking somebody online goes back to Send's front.
      await view.locator('.pc-tile[data-id=pc] .pc-who').click();await page.waitForFunction(()=>document.querySelector('#contact-view').hidden&&!document.querySelector('#send-go').disabled);
      assert.equal(await page.evaluate(()=>document.querySelector('#notch').style.getPropertyValue('--sh-h')),'','the panel goes back to its height');
@@ -190,22 +190,22 @@ async function run(){
      const before=await page.evaluate(()=>window.queue.length);await page.evaluate(()=>window.peerDone());await flight('done');await page.waitForTimeout(400);assert.equal(await usable(),'','OK waits for the animation');
      await page.waitForSelector('.pc-flight.still',{timeout:9000});await page.waitForTimeout(500);assert.equal(await usable(),'OK');assert.equal(await headline('done'),'Sent');assert.match(await words('done'),/^\d+ files? · .+ in \d+ s$/);await inside('done');await shot('done');
      assert.equal(await page.evaluate(()=>window.queue.length),before-await page.evaluate(()=>window.peerSent.paths.length),'the sent files left Send');
-     await view.locator('.pc-below[data-for=done] button').click();await screen('few',286);await view.locator('.pc-done').click();await page.waitForFunction(()=>document.querySelector('#contact-view').hidden);
+     await view.locator('.pc-below[data-for=done] button').click();await screen('few',294);await view.locator('.pc-done').click();await page.waitForFunction(()=>document.querySelector('#contact-view').hidden);
      // Declined, and cancelled before they answered.
      await page.evaluate(()=>window.send.add(['again.pdf']));await page.waitForFunction(()=>!document.querySelector('#send-go').disabled);
      await page.evaluate(()=>{window.peerSent=null});await page.click('#send-go');await page.waitForFunction(()=>window.peerSent);await page.waitForTimeout(1400);await page.evaluate(()=>window.peerFail('Laptop Kantor declined.'));await flight('offline');assert.equal(await headline('offline'),'Declined');
      await page.waitForSelector('.pc-flight.told');await page.waitForTimeout(500);assert.equal(await view.locator('.pc-zz').evaluate(e=>getComputedStyle(e).opacity),'0','awake: no zzz');await shot('declined');
      await view.locator('.pc-done').click();await page.waitForFunction(()=>document.querySelector('#contact-view').hidden);
-     await page.evaluate(()=>{window.peerSent=null});await page.click('#send-go');await page.waitForFunction(()=>window.peerSent);await page.evaluate(()=>window.peerFail('Cancelled. Nothing was sent.'));await screen('few',286);
+     await page.evaluate(()=>{window.peerSent=null});await page.click('#send-go');await page.waitForFunction(()=>window.peerSent);await page.evaluate(()=>window.peerFail('Cancelled. Nothing was sent.'));await screen('few',294);
      // Another tab: the card goes, the panel's height is left to that tab.
      await view.locator('.pc-done').click();await page.waitForFunction(()=>document.querySelector('#contact-view').hidden);
-     await page.click('#send-peer');await screen('few',286);const asked=await page.evaluate(()=>window.tallPx);await page.evaluate(()=>window.send.leave());
+     await page.click('#send-peer');await screen('few',294);const asked=await page.evaluate(()=>window.tallPx);await page.evaluate(()=>window.send.leave());
      assert.deepEqual(await page.evaluate(()=>[document.querySelector('#contact-view').hidden,document.querySelector('#notch').style.getPropertyValue('--sh-h'),window.tallPx]),[true,'',asked]);
      // Turn off, in the panel header.
-     await page.click('#send-peer');await screen('few',286);await page.evaluate(()=>{window.slow=true});await page.click('#peer-off');await screen('off',294);
+     await page.click('#send-peer');await screen('few',294);await page.evaluate(()=>{window.slow=true});await page.click('#peer-off');await screen('off',294);
      assert.equal(await view.locator('.pc-middle .pc-pill').textContent(),'Turning off…','not a button that ignores the click');assert.equal(await view.locator('.pc-middle .pc-pill').isDisabled(),true);assert.deepEqual(await dozing(),[1,3]);
      await page.evaluate(()=>{window.slow=false;window.release()});await page.waitForFunction(()=>document.querySelector('#contact-view .pc-middle .pc-pill').textContent==='Turn on');assert.equal(await page.locator('#peer-off').isHidden(),true);
-     await view.locator('.pc-middle .pc-pill').click();await screen('few',286);
+     await view.locator('.pc-middle .pc-pill').click();await screen('few',294);
      // The method can be changed from the view's own picker.
      await view.locator('.pc-way-button').click();await view.locator('.pc-menu button[data-method=localsend]').click();await page.waitForFunction(()=>document.querySelector('#contact-view').hidden&&!document.querySelector('#send-sheet').hidden);
      assert.equal(await page.locator('#send-sheet-title').textContent(),'Nearby devices');assert.deepEqual(await page.evaluate(()=>[document.querySelector('#notch').style.getPropertyValue('--sh-h'),window.tallPx]),['294px',60],'off and empty are this tall too');assert.notEqual(await page.locator('#notch .info-wrap').evaluate(e=>getComputedStyle(e).display),'none','(i) is back for the other ways');await page.keyboard.press('Escape');

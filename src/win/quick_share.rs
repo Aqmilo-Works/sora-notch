@@ -24,6 +24,30 @@ impl Nudge {
     }
 }
 impl Drop for Nudge { fn drop(&mut self) { if let Some(p) = &self.0 { let _ = p.Stop(); } } }
+/// Announces this PC to phones' Quick Share through Windows' own mDNS. The registration lasts as long as the process.
+pub(super) fn advertise(endpoint: &str, name: &str, port: u16, rng: &SystemRandom) -> bool {
+    use windows::{core::PCWSTR, Win32::NetworkManagement::Dns::*};
+    unsafe extern "system" fn registered(status: u32, _: *const std::ffi::c_void, inst: *const DNS_SERVICE_INSTANCE) {
+        if status != 0 { eprintln!("Sora receive: Quick Share announcement failed ({status})"); }
+        if !inst.is_null() { DnsServiceFreeInstance(inst); }
+    }
+    const PENDING: u32 = 9506; // DNS_REQUEST_PENDING
+    let b64 = |v: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v);
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let mut id = vec![0x23u8];
+    id.extend_from_slice(endpoint.as_bytes());
+    id.extend_from_slice(&[0xFC, 0x9F, 0x5E, 0, 0]);
+    let host = std::env::var("COMPUTERNAME").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "PC".into());
+    let (service, host) = (wide(&format!("{}.{}", b64(&id), SERVICE.trim_end_matches('.'))), wide(&format!("{host}.local")));
+    let (key, value) = (wide("n"), wide(&b64(&endpoint_info(name, rng))));
+    let (keys, values) = ([PCWSTR(key.as_ptr())], [PCWSTR(value.as_ptr())]);
+    // No addresses given: Windows answers with whatever the PC has at that moment, so a Wi-Fi change needs nothing.
+    let instance = unsafe { DnsServiceConstructInstance(PCWSTR(service.as_ptr()), PCWSTR(host.as_ptr()), None, None, port, 0, 0, 1, keys.as_ptr(), values.as_ptr()) };
+    if instance.is_null() { return false; }
+    // Leaked on purpose: Windows uses the request for as long as the service is registered.
+    let request = Box::leak(Box::new(DNS_SERVICE_REGISTER_REQUEST { Version: DNS_QUERY_REQUEST_VERSION1.0, InterfaceIndex: 0, pServiceInstance: instance, pRegisterCompletionCallback: Some(registered), pQueryContext: std::ptr::null_mut(), hCredentials: Default::default(), unicastEnabled: false.into() }));
+    unsafe { DnsServiceRegister(request, None) == PENDING }
+}
 /// `seen` gets every record the network answered with (diagnostics).
 pub fn discover_with(wait: Duration, mut seen: impl FnMut(&str)) -> AppResult<Vec<Found>> {
     use std::{collections::HashSet, ffi::c_void, net::Ipv4Addr, sync::mpsc};

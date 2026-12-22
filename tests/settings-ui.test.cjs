@@ -56,7 +56,7 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0];const n
   assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#advanced-label ~ .tab')].map(b=>b.dataset.section)),['meeting','chats']);
   assert.equal(await page.locator('#advanced-label').textContent(),'Beta');assert.equal(await page.locator('#pane-badge').isHidden(),true,'General is not beta');
   assert.equal(await page.locator('#news-open,#panel-whatsnew,#agent-caps').count(),0,'no What is New, no agent table');
-  assert.equal(await page.locator('.brand span').textContent(),'Settings');assert.equal(await page.locator('.brand svg').count(),0,'no logo');{const f=await page.locator('.tab-set').evaluateAll(s=>s.map(x=>{const r=x.getBoundingClientRect();return [r.top,r.height].join()}));assert.equal(new Set(f).size,1,'both tab frames are the same size: '+f)}assert.equal(await page.locator('#panel-agent .row').first().locator('small').count(),0,'no Off by default');assert.equal(await page.locator('#labs-telegram .note').count(),0,'Telegram has no note: only the switch and the account');assert.equal(await page.locator('#panel-general #brand-version').textContent(),'v1.0.0');
+  assert.equal(await page.locator('.brand span').textContent(),'Settings');assert.equal(await page.locator('.brand svg').count(),0,'no logo');{const f=await page.locator('.tab-set').evaluateAll(s=>s.map(x=>{const r=x.getBoundingClientRect();return [r.top,r.height].join()}));assert.equal(new Set(f).size,1,'both tab frames are the same size: '+f)}assert.equal(await page.locator('#panel-agent .row').first().locator('small').count(),0,'no Off by default');assert.equal(await page.locator('#panel-general #brand-version').textContent(),'v1.0.0');
   assert.equal(await page.locator('#pane-sub').textContent(),'Language, startup and updates.');
   assert.equal(await page.locator('.tab', {hasText:'Labs'}).count(),0,'no Labs left');
   assert.equal(await page.locator('select,input[type=checkbox]:not(.switch),input[type=date]').count(),0,'no classic controls');
@@ -162,14 +162,15 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0];const n
   await page.evaluate(()=>{window.__prog={};window.__L['ai-progress']()});await page.waitForFunction(()=>!document.querySelector('#pkgs .pkg-card button.progress'));
   // WhatsApp: hidden until switched on; the unofficial-link note shows before Link; the QR draws; linked shows Unlink.
   await page.locator('.tab[data-section=chats]').click();assert.equal(await page.locator('#pane-title').textContent(),'Chat');assert.equal(await page.locator('#pane-badge').isVisible(),true,'Chat is advanced');
-  assert.deepEqual((await page.locator('.chat-app b').allTextContents()),['WhatsApp','Telegram'],'no Other apps');
-  assert.equal(await page.locator('.chat-app[data-app=whatsapp] .chat-logo svg path').count(),1,'the real WhatsApp mark');
+  assert.equal(await page.locator('#panel-chats [role=tab]').count(),0,'no app picker for a single app');
+  assert.equal(await page.locator('#panel-chats .row .chat-logo svg path').count(),1,'the real WhatsApp mark');
   // Chat > Keep chat history: the days are picked here and saved by the history store.
   assert.deepEqual(await page.locator('#history-seg button').allTextContents(),['7 days','30 days','90 days']);
   await page.locator('#history-seg button[data-v="90"]').click();await page.waitForFunction(()=>window.__calls.some(c=>c.name==='history_set_keep'));
   assert.deepEqual(await page.evaluate(()=>window.__calls.filter(c=>c.name==='history_set_keep').map(c=>c.args)),[{days:90}],'the days are saved');assert.equal(await page.locator('#history-seg button.on').textContent(),'90 days');
-  assert.equal(await page.locator('#chat-telegram').isVisible(),false,'one app at a time');
   assert.equal(await page.locator('#labs-whatsapp').isHidden(),true);
+  assert.equal(await page.locator('#lab-whatsapp').isVisible(),false,'WhatsApp sits under Advanced settings');
+  await page.getByRole('button',{name:'Advanced settings'}).click();
   await page.getByRole('switch',{name:'WhatsApp replies'}).check();await page.waitForSelector('#labs-whatsapp:not([hidden])');
   assert.match(await page.locator('#labs-whatsapp .note.warn').textContent(),/Unofficial WhatsApp/);
   assert.doesNotMatch(await page.locator('#labs-whatsapp .note.warn').textContent(),/Test with a number/);
@@ -184,30 +185,21 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0];const n
   assert.equal(await page.locator('#wa-status').textContent(),'Linked as +15551234');assert.equal(await page.locator('#wa-link').textContent(),'Unlink');assert.equal(await page.locator('#wa-qr').isHidden(),true);
   await page.locator('#wa-link').click();await page.waitForFunction(()=>window.__calls.some(c=>c.name==='wa_unlink'));
   await page.screenshot({path:path.join(artifacts,'settings-whatsapp.png')});
-  // Telegram: phone, then code (the hint names where it went), then signed in with Sign out.
-  await page.locator('.chat-app[data-app=telegram]').click();assert.equal(await page.locator('#chat-telegram').isVisible(),true);assert.equal(await page.locator('#chat-whatsapp').isVisible(),false);
-  await page.getByRole('switch',{name:'Telegram replies'}).check();await page.waitForSelector('#tg-login:not([hidden])');
-  assert.equal(await page.locator('#tg-label').textContent(),'Phone number');
-  await page.locator('#tg-input').fill('+62 812 0000 0000');await page.locator('#tg-next').click();
-  await page.waitForFunction(()=>window.__calls.some(c=>c.name==='tg_submit'&&c.args.value==='+62 812 0000 0000'));
-  await page.evaluate(()=>{window.__tg={state:'code',hint:'Code sent to your Telegram app',me:'',error:''};window.__L['tg-state']({payload:window.__tg})});
-  assert.equal(await page.locator('#tg-label').textContent(),'Code sent to your Telegram app');assert.equal(await page.locator('#tg-input').inputValue(),'','a new step starts empty');
-  await page.screenshot({path:path.join(artifacts,'settings-telegram-code.png')});
-  await page.evaluate(()=>{window.__tg={state:'password',hint:'Hint: kucing',me:'',error:''};window.__L['tg-state']({payload:window.__tg})});
-  assert.equal(await page.locator('#tg-input').getAttribute('type'),'password');
-  await page.evaluate(()=>{window.__tg={state:'ready',hint:'',me:'Alex (+1 555)',error:''};window.__L['tg-state']({payload:window.__tg})});
-  assert.equal(await page.locator('#tg-status').textContent(),'Signed in as Alex (+1 555)');assert.equal(await page.locator('#tg-login').isHidden(),true);
-  assert.equal(await page.locator('#ca-telegram').textContent(),'Signed in');
-  await page.locator('#tg-out').click();await page.waitForFunction(()=>window.__calls.some(c=>c.name==='tg_sign_out'));
-  await page.screenshot({path:path.join(artifacts,'settings-telegram.png')});
-  await page.locator('.chat-app[data-app=whatsapp]').click();
-  // A page tall enough to scroll sits exactly where a short one does: switching WhatsApp and Telegram does not shift it.
-  {const at=async height=>{await page.setViewportSize({width:900,height});await page.waitForTimeout(150);return page.evaluate(()=>{const c=document.querySelector('#content'),r=document.querySelector('#chat-apps').getBoundingClientRect();return {scrolls:c.scrollHeight>c.clientHeight,box:[r.left,r.width].map(Math.round).join()}})};
+  // A page tall enough to scroll sits exactly where a short one does.
+  {const at=async height=>{await page.setViewportSize({width:900,height});await page.waitForTimeout(150);return page.evaluate(()=>{const c=document.querySelector('#content'),r=document.querySelector('#panel-chats .chat-split').getBoundingClientRect();return {scrolls:c.scrollHeight>c.clientHeight,box:[r.left,r.width].map(Math.round).join()}})};
    const short=await at(2000),long=await at(380);assert.deepEqual([short.scrolls,long.scrolls],[false,true]);assert.equal(long.box,short.box,'the scrollbar takes no room from the page');await page.setViewportSize({width:900,height:700});}
   // Search finds folded rows
   await page.locator('#filter').fill('sounds folder');await page.waitForTimeout(250);assert.equal(await page.locator('.row:visible').count(),1);
   await page.locator('#filter').fill('');
   for(const s of ['general','notch']){await page.locator(`.tab[data-section=${s}]`).click();await page.waitForTimeout(400);await page.screenshot({path:path.join(artifacts,`settings-${s}-new.png`)});}
+  // Mascot, in the Notch tab: head and sleep are each saved as their own field.
+  {const saved=()=>page.evaluate(()=>window.__calls.filter(c=>c.name==='set_desktop_preferences').pop().args.preferences.mascot);const pick=async(id,v)=>{await page.locator('#mascot-'+id+' button[data-v="'+v+'"]').click();await page.waitForFunction(([id,v])=>document.querySelector('#mascot-'+id+' button.on')?.dataset.v===v&&!document.querySelector('#maximize-toggle').disabled,[id,v])};
+   assert.deepEqual(await page.locator('#mascot-head button.on, #mascot-sleep button.on').evaluateAll(b=>b.map(x=>x.dataset.v)),['circle','3']);
+   await pick('head','square');await pick('sleep','0');
+   assert.deepEqual(await saved(),{head:'square',sleep:0});
+   await page.locator('#look-group').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(artifacts,'settings-mascot.png')});
+   // Another save keeps the mascot's choices.
+   await page.locator('#maximize-toggle').check();await page.waitForFunction(()=>window.__calls.filter(c=>c.name==='set_desktop_preferences').pop().args.preferences.hide_maximized===true);assert.equal((await saved()).head,'square');}
   // Every row carries a control: no information-only rows in any section.
   for(const s of ['general','notch','agent','meeting','chats']){await page.locator(`.tab[data-section=${s}]`).click();await page.waitForTimeout(300);const bare=await page.locator(`#panel-${s} .row:visible`).evaluateAll(r=>r.filter(x=>!x.querySelector('button,input')).map(x=>x.textContent.trim().slice(0,30)));assert.deepEqual(bare,[],s+' has rows without a control');}
   // Language: Indonesian swaps every label, text set later by the code too, and English comes back exactly.
@@ -248,21 +240,8 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0];const n
   await page.waitForFunction(()=>window.__calls.some(c=>c.args.preferences?.meeting_realtime===true));
   await page.waitForSelector('#meeting-timing-note.timing-warning');
   assert.equal(await page.locator('#meeting-timing-note').innerText(),'Higher CPU and RAM use.');
-  assert.equal(await page.locator('#individual-asr').isVisible(),false);
-  assert.equal(await page.locator('#meeting-individual > summary').textContent(),'Individual Models');
+  assert.equal(await page.locator('#meeting-individual').count(),0,'no single-model picks');
   assert.equal(await page.locator('#meeting-device-test').count(),0);
-  await page.locator('#meeting-individual > summary').click();
-  assert.equal(await page.locator('#individual-asr').isVisible(),true);
-  assert.equal(await page.locator('#individual-summary').isVisible(),false);
-  const earlier = await page.evaluate(()=>window.__calls.length);
-  await page.locator('#individual-asr .pkg-card').first().getByText('Install',{exact:true}).click();
-  await page.waitForFunction(()=>window.__calls.some(c=>c.args.preferences?.meeting_asr==='asr-0.6b'));
-  const downloaded = await page.evaluate(n=>window.__calls.slice(n).filter(c=>c.name==='ai_download').map(c=>c.args.id),earlier);
-  assert.ok(downloaded.includes('asr-0.6b'));
-  assert.ok(downloaded.every(id=>!id.startsWith('llama') && !id.startsWith('qwen35')));
-  await page.waitForFunction(()=>[...document.querySelectorAll('#pkgs-bundles .pkg-card button')].every(b=>b.disabled));
-  await page.locator('#individual-asr .pkg-card').first().getByText('Remove',{exact:true}).click();
-  await page.waitForFunction(()=>[...document.querySelectorAll('#pkgs-bundles .pkg-card button')].every(b=>!b.disabled));
   await bundle('Lite').getByRole('button',{name:/^(Use|Install)$/}).click();
   await page.waitForFunction(()=>window.__calls.some(c=>c.args.preferences?.meeting_package==='Lite'));
   await page.evaluate(()=>{window.failNextPart='asr-1.7b'});
@@ -271,11 +250,11 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0];const n
   assert.equal(await bundle('Lite').getByText('Remove',{exact:true}).count(),1);
   await bundle('Pro').getByText('Install',{exact:true}).click();
   await page.waitForFunction(()=>window.__calls.some(c=>c.args.preferences?.meeting_package==='Pro'));
-  assert.equal(await page.evaluate(()=>window.__calls.filter(c=>c.name==='ai_download'&&c.args.id==='speech-engine').length),2,'retry reuses the verified shared engine');
+  assert.equal(await page.evaluate(()=>window.__calls.filter(c=>c.name==='ai_download'&&c.args.id==='speech-engine').length),1,'retry reuses the verified shared engine');
   await bundle('Lite').getByText('Use',{exact:true}).click();
   await page.waitForFunction(()=>window.__calls.filter(c=>c.name==='set_desktop_preferences').at(-1).args.preferences.meeting_package==='Lite');
   assert.deepEqual(await page.locator('#pkgs-bundles .pkg-card:has(.pkg-rec) strong').allTextContents(),['Pro']);
-  for (const selector of ['#pkgs-bundles', '#individual-asr']) {
+  for (const selector of ['#pkgs-bundles']) {
     const alignment = await page.locator(selector + ' .pkg-card').evaluateAll(cards => cards.map(card => {
       const bounds = card.getBoundingClientRect();
       const buttons = [...card.querySelectorAll('.pkg-actions button')].map(button => button.getBoundingClientRect());
@@ -287,19 +266,6 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0];const n
     assert.ok(alignment.every(card => card.sameRow));
   }
   await page.screenshot({path:path.join(artifacts,'settings-meeting-bundles.png')});
-  await page.locator('#individual-model-switch button[data-v=summary]').click();
-  assert.equal(await page.locator('#individual-asr').isVisible(),false);
-  assert.equal(await page.locator('#individual-summary').isVisible(),true);
-  const summaryLite=page.locator('#individual-summary .pkg-card').first();
-  await summaryLite.getByText('Remove',{exact:true}).click();
-  await summaryLite.getByText('Install',{exact:true}).waitFor();
-  assert.equal(await page.locator('#individual-asr .pkg-card').first().getByText('Remove',{exact:true}).count(),1);
-  const beforeSummary=await page.evaluate(()=>window.__calls.length);
-  await summaryLite.getByText('Install',{exact:true}).click();
-  await summaryLite.getByText('Remove',{exact:true}).waitFor();
-  assert.deepEqual(await page.evaluate(n=>window.__calls.slice(n).filter(c=>c.name==='ai_download').map(c=>c.args.id),beforeSummary),['qwen35-2b']);
-  await page.locator('#individual-model-switch button[data-v=transcript]').click();
-  assert.equal(await page.locator('#individual-asr').isVisible(),true);
   await page.locator('#meeting-timing button[data-v=after]').click();
   await page.waitForFunction(()=>window.__calls.some(c=>c.args.preferences?.meeting_realtime===false));
   await page.waitForFunction(()=>document.querySelector('#meeting-timing-note').textContent==='Starts after recording.');

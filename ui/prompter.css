@@ -1,0 +1,105 @@
+/* Teleprompter tab (prompter.js), a tall panel: one editor, flat black, no card. Monospace text sits above a rail; a pill on
+   the rail marks the caret and lights the text; Play reads it under the camera. */
+.notch[data-view="prompter"]:not(.compact),body.panel-mode .notch[data-view="prompter"]{height:330px!important}
+.notch[data-view="prompter"] #prompter{height:264px}
+#notch #prompter.lab-view{padding-left:13px;padding-right:4px}
+#notch .tp{flex:1;min-width:0;display:flex}
+#notch .tp-main{flex:1;min-width:0;display:flex;flex-direction:column;padding:0 8px}
+#notch .tp :where(button){background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;cursor:pointer}
+/* the top row: the insert buttons on the left, the count and the time at the far end */
+#notch .tp-top{display:flex;align-items:center;gap:12px;height:32px;flex:none}
+#notch .tp-meta{flex:none;margin-left:auto;font:500 11px/16px Inter,'Segoe UI',sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#7a7a80;font-variant-numeric:tabular-nums}
+/* the insert buttons look like the cue tags they put in the text (and in the screen text): small grey chips; the section is blue */
+#notch .tp-tags{display:flex;align-items:center;gap:6px;min-width:0}
+#notch .tp-tags[hidden]{display:none}
+#notch .tp-tag{height:26px;padding:0 11px!important;border-radius:13px;background:#ffffff0f!important;color:#c7c7cc;font:500 12px/26px Inter,'Segoe UI',sans-serif;letter-spacing:.01em}
+#notch .tp-tag:hover{background:#ffffff22!important;color:#fff}
+#notch .tp-tag.tp-sec{color:#4f9dff;background:#4f9dff1f!important}
+#notch .tp-tag.tp-sec:hover{background:#4f9dff38!important;color:#79b4ff}
+#notch .tp-tag.tp-imp{margin-left:6px;background:none!important;box-shadow:inset 0 0 0 1px #ffffff1c}
+#notch .tp-tag.tp-imp::before{content:'';display:inline-block;width:6px;height:6px;margin-right:6px;border-right:1.8px solid currentColor;border-bottom:1.8px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+
+/* writing: the text sits above a rail, a pill on the rail marks where the next letter lands and lights the text above it.
+   The rail sits well above the controls, so the writing is never at the bottom edge. */
+#notch .tp-stage{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;margin:0 -8px;padding:0 8px 22px;overflow:hidden}
+#notch .tp-type{flex:1;min-height:0;position:relative;overflow:hidden;display:flex;align-items:flex-end;padding-bottom:20px;z-index:1;-webkit-mask:linear-gradient(transparent 2px,#000 36px)}
+#notch .tp-ed{width:100%;max-height:100%;overflow-y:auto;scrollbar-width:none;outline:none;caret-color:transparent;white-space:pre-wrap;word-break:break-word;
+  font:13.5px/22px 'Cascadia Mono',Consolas,'Courier New',monospace;color:#f4f4f6;transition:color .2s}
+#notch .tp-ed.blank::before{content:'Type or paste your script';color:#48484c}
+/* reading under the camera: the script rests here, dimmed */
+#notch .tp[data-mode=run] .tp-ed{color:#6e6e73}
+/* the rail: a dark bar across the whole width, with a thin highlight on top */
+#notch .tp-line{height:4px;margin:0 -8px;border-radius:2px;background:#232327;box-shadow:inset 0 1px 0 #ffffff1c,0 1px 0 #000}
+/* the pill: white, three small lights; the first one is green while you type. Centred on the rail (stage bottom 38px + half of 4px). */
+#notch .tp-caret{position:absolute;z-index:2;bottom:14px;left:22px;width:42px;height:15px;margin-left:-21px;border-radius:8px;background:#f4f4f6;box-shadow:0 1px 2px #0008;transition:left .08s linear,background .2s}
+/* three lamps: dark until their third of the line is reached */
+#notch .tp-caret{--d1:#3a2a28;--d2:#3a2a28;--d3:#3a2a28}
+#notch .tp-caret[data-lit="1"]{--d1:#3ddc68}
+#notch .tp-caret[data-lit="2"]{--d1:#3ddc68;--d2:#3ddc68}
+#notch .tp-caret[data-lit="3"]{--d1:#3ddc68;--d2:#3ddc68;--d3:#3ddc68}
+#notch .tp-caret[data-warn=true]{--d3:#f59a2c}
+#notch .tp-caret::after{content:'';position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--d2);
+  box-shadow:-9px 0 0 var(--d1),9px 0 0 var(--d3);transition:box-shadow .25s,background .25s}
+/* the amber strip where the T meets the pill */
+#notch .tp-caret::before{content:'';position:absolute;left:50%;top:-1px;width:14px;height:2px;margin-left:-7px;border-radius:1px;background:#f5a83f;box-shadow:0 0 5px #f5a83f8c}
+/* the T: its cap rises on a stem that stretches, by --strike, and drops back (Typelo's strike: 150ms, held at the top) */
+@property --strike{syntax:'<length>';inherits:true;initial-value:0px}
+#notch .tp-caret b{position:absolute;left:50%;bottom:100%;width:10px;height:11px;margin-left:-5px;pointer-events:none}
+#notch .tp-caret b::before{content:'';position:absolute;left:0;top:0;width:10px;height:3px;border-radius:1px;background:#e9ecf4;translate:0 calc(var(--strike) * -1)}
+#notch .tp-caret b::after{content:'';position:absolute;left:4px;top:calc(2px - var(--strike));width:2px;height:calc(9px + var(--strike));background:#e9ecf4}
+#notch .tp-caret.hit b{animation:tp-strike .15s cubic-bezier(.3,0,.4,1)}
+@keyframes tp-strike{24%,42%{--strike:8px}}
+/* the light: a wide soft cone from the T up through the text, only while you type; the editor clips it, and it fades out before the top */
+/* the light's own window: it fades out toward both ends of the editor, so the light follows the pill to the end without a cut edge */
+#notch .tp-lit{position:absolute;inset:0;overflow:hidden;pointer-events:none;-webkit-mask:linear-gradient(to right,transparent,#000 64px,#000 calc(100% - 64px),transparent)}
+#notch .tp-glow{position:absolute;z-index:0;bottom:26px;left:0;width:240px;height:150px;margin-left:-120px;pointer-events:none;opacity:1;transition:left .08s linear,opacity .3s;
+  background:linear-gradient(to top,#e6e2d424,#e6e2d400);clip-path:polygon(47% 100%,0 0,100% 0,53% 100%);filter:blur(9px);
+  -webkit-mask:linear-gradient(to right,transparent,#000 22%,#000 78%,transparent)}
+#notch .tp-stage.idle .tp-glow{opacity:0}
+#notch .tp[data-mode=run] .tp-glow{display:none}
+/* what you select shows in the script, and can be deleted or typed over */
+#notch .tp-ed{-webkit-user-select:text;user-select:text}
+#notch .tp-ed::selection{background:#4f9dff59;color:#fff}
+/* not typing: the pill turns a solid grey (a lower opacity would let the rail show through it) */
+#notch .tp-stage.idle .tp-caret{background:#48484c}
+#notch .tp-stage.idle .tp-caret::after{background:#8e8e93;box-shadow:-9px 0 0 #8e8e93,9px 0 0 #8e8e93}
+#notch .tp-stage.idle .tp-caret::before{background:#6e6e73;box-shadow:none}
+#notch .tp-stage.idle .tp-caret b::before,#notch .tp-stage.idle .tp-caret b::after{background:#6e6e73}
+/* nothing to read: only the words shake, not the line and the pill */
+#notch .tp-ed.shake{animation:tp-shake .3s}
+@keyframes tp-shake{25%{translate:-3px}75%{translate:3px}}
+
+/* controls: play, stop (while reading), speed, Scroll or Lines, more */
+#notch .tp-ctl{display:flex;align-items:center;gap:2px;height:34px;flex:none;margin-bottom:2px}
+#notch .tp-grow{flex:1}
+#notch .tp-play{width:32px;height:32px;border-radius:50%;background:#fff!important;color:#0b0b0c!important;display:grid;place-items:center;flex:none;margin-right:6px!important}
+#notch .tp-play:hover{background:#e4e4e8!important}
+#notch .tp-play svg{width:15px;height:15px;fill:currentColor;stroke:none}
+#notch .tp-opt{display:flex;align-items:center;height:28px;padding:0 8px!important;border-radius:14px;color:#a1a1a6;font:12px 'Cascadia Mono',Consolas,monospace;gap:6px}
+#notch .tp-opt:hover{background:#ffffff12;color:#fff}
+#notch .tp-opt[hidden]{display:none}
+#notch .tp-opt em{font-style:normal;color:#fff}
+/* the speed: minus, the words per minute, plus */
+#notch .tp-step{display:flex;align-items:center;margin:0 8px}
+#notch .tp-wpm{min-width:72px;text-align:center;font:12px 'Cascadia Mono',Consolas,monospace;color:#8e8e93}
+#notch .tp-wpm em{font-style:normal;color:#fff}
+#notch .tp-opt:disabled{opacity:.3;pointer-events:none}
+#notch .tp-opt.tp-i{width:28px;padding:0!important;justify-content:center}
+#notch .tp-opt.tp-i svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#notch .tp-stop svg{fill:currentColor!important;stroke:none!important;width:13px!important;height:13px!important}
+#notch .tp-seg{display:flex;height:28px;border-radius:14px;background:#ffffff10;padding:3px;gap:2px;margin:0 6px}
+#notch .tp-seg button{padding:0 11px!important;border-radius:11px;font:500 12px/22px Inter,'Segoe UI',sans-serif;color:#8e8e93}
+#notch .tp-seg button.on{background:#ffffff24;color:#fff}
+#notch .tp button:focus-visible{outline:2px solid #4f9dff;outline-offset:2px}
+#notch .tp-ed:focus-visible{outline:0}
+
+/* a file is being dragged over the tab: where it goes */
+#notch.dragging .tp-stage::after{content:'Drop a Word, PDF or text file';position:absolute;inset:0 0 6px;z-index:3;display:grid;place-items:center;border-radius:16px;background:#000000e6;box-shadow:inset 0 0 0 1px #60beff66,inset 0 0 34px #60beff1f;color:#f4f4f5;font:600 13px Inter,'Segoe UI',sans-serif;pointer-events:none}
+/* the three dots are solid, not rings */
+#notch .tp-opt[aria-label=More] svg{fill:currentColor;stroke:none}
+@media (prefers-reduced-motion:reduce){#notch .tp-caret.hit b{animation:none}}
+/* what is not said: section titles in blue, cues faint on a chip */
+::highlight(tp-sec){color:#4f9dff}
+::highlight(tp-cue){color:#6e6e73;background-color:#ffffff14}
+#notch .tp[data-mode=run] .tp-ed::highlight(tp-sec){color:#2c5484}
+#notch .tp[data-mode=run] .tp-ed::highlight(tp-cue){color:#47474b;background-color:#ffffff0a}
