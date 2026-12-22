@@ -1,6 +1,6 @@
 [package]
 name = "sora"
-version = "1.2.1"
+version = "1.2.2"
 description = "A little space at the top of your Windows desktop"
 authors = ["Aqmilo Works"]
 license = "GPL-3.0-or-later"

@@ -12,12 +12,36 @@ static LOCK: Mutex<()> = Mutex::new(());
 /// Recordings something is working on right now (one entry per holder).
 static BUSY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The copy of the key that stays beside the recordings (still locked to this Windows account). A Store uninstall removes
+/// Sora's data without asking Sora first, and installing again must still open them.
+const SPARE_KEY: &str = "sora-recordings.key";
+/// This account's recording key: from Sora's data, else brought back from the copy beside the recordings, else new.
+// shortcut: with a custom recordings folder, a reinstall looks in Documents until the folder is chosen again, and keeps the
+// key it made there; choose between keys per folder if anyone hits this.
+fn recording_key(file: &Path, folder: &Path) -> Result<Vec<u8>, String> {
+    let spare = folder.join(SPARE_KEY);
+    if !file.is_file() && spare.is_file() {
+        // Tried on a copy: sealed::key may rewrite what it reads, and a copy from another PC must stay as it is.
+        let trial = file.with_extension("restore");
+        if std::fs::copy(&spare, &trial).is_ok() && crate::sealed::key(&trial).is_ok() { let _ = std::fs::rename(&trial, file); }
+        let _ = std::fs::remove_file(&trial);
+    }
+    let key = crate::sealed::key(file)?;
+    if !spare.is_file() && std::fs::create_dir_all(folder).is_ok() {
+        if let Err(e) = std::fs::copy(file, &spare) { eprintln!("Sora meeting: no spare key beside the recordings: {e}"); }
+    }
+    Ok(key)
+}
 /// The vault with this account's recording key, made on first use (sealed.rs).
 pub(crate) fn vault_of(app: &AppHandle) -> Result<Arc<Vault>, String> {
     let mut slot = KEY.lock().map_err(|e| e.to_string())?;
-    if let Some(v) = slot.as_ref() { return Ok(v.clone()); }
     let file = app.path().app_data_dir().map_err(|e| e.to_string())?.join("meeting.key");
-    let key = crate::sealed::key(&file).map_err(|e| format!("Sora could not unlock the key for recordings: {e}"))?;
+    if let Some(v) = slot.as_ref() {
+        // The recordings folder may have been changed since: its copy goes with it.
+        let _ = recording_key(&file, &folder(app));
+        return Ok(v.clone());
+    }
+    let key = recording_key(&file, &folder(app)).map_err(|e| format!("Sora could not unlock the key for recordings: {e}"))?;
     let v = Arc::new(Vault::new(&key)?);
     *slot = Some(v.clone());
     Ok(v)
@@ -318,6 +342,23 @@ mod tests {
         assert_eq!(canonical(id, &format!("data/{id}.json")).as_deref(), Some("data/meeting.json"));
         assert_eq!(canonical(id, &format!("data/{id}.transcript.json")).as_deref(), Some("data/transcript.json"));
         for skipped in ["Transkrip.txt", "Notulen.md", "data/transcript.json.tmp", "x.wav.part", "data/.tmpAb12"] { assert_eq!(canonical(id, skipped), None, "{skipped}"); }
+    }
+
+    #[test]
+    fn the_recording_key_survives_losing_sora_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let (data, folder) = (temp.path().join("data"), temp.path().join("Sora Recordings"));
+        std::fs::create_dir_all(&data).unwrap();
+        let file = data.join("meeting.key");
+        let first = recording_key(&file, &folder).unwrap();
+        // A Store uninstall removes Sora's data; the copy beside the recordings brings the key back.
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(recording_key(&file, &folder).unwrap(), first);
+        // A copy this account cannot open (another PC) is left alone and does not block a new key.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(folder.join(SPARE_KEY), b"from another PC").unwrap();
+        assert_ne!(recording_key(&file, &folder).unwrap(), first);
+        assert_eq!(std::fs::read(folder.join(SPARE_KEY)).unwrap(), b"from another PC");
     }
 
     #[test]
