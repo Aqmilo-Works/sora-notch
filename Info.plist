@@ -9,6 +9,12 @@
 	<string>Sora shows what Spotify or Music is playing and lets you pause or skip from the notch, and opens AI agent sessions in Terminal.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sora sends files to your phone and receives files from it with LocalSend, on your own network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_FC9F5ED42C8A._tcp</string>
+	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sora records your voice in a meeting when you turn the microphone on.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Sora shows the weather where you are.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

@@ -598,7 +598,7 @@ pub async fn web_share_start(app: tauri::AppHandle, paths: Vec<String>) -> AppRe
     let handle = app.clone();
     let notify: Box<dyn Fn(&str, serde_json::Value) + Send + Sync> = Box::new(move |kind, data| { if kind == "offer" { crate::notch_ui::show_send(); } let _ = handle.emit("web-share", serde_json::json!({ "kind": kind, "data": data })); });
     let inbox = app.path().download_dir().map_err(err)?.join("Sora Received");
-    let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "your PC".into());
+    let host = crate::platform::computer_name();
     // With the share service: the hosted page and WebRTC, no warning on any network (no DNS, no certificate for this PC).
     if let Some(page) = crate::share_cert::page() {
         let (setup, link) = rtc::setup(ip, &page)?;

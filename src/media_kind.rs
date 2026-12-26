@@ -44,6 +44,9 @@ fn streaming_page(name: &str) -> bool {
     })
 }
 
+/// An app that shows web pages, or plays films and music alike: by itself it says nothing about what plays.
+#[cfg(not(win))]
+pub(crate) fn shows_video(source: &str) -> bool { let s = source.to_lowercase(); BROWSERS.iter().chain(&PLAYERS).chain(&FILM_APPS).any(|a| s.contains(a)) }
 /// Several things can play at once: a film wins over music, music over nothing.
 pub(crate) fn busiest(kinds: impl IntoIterator<Item = Kind>) -> Kind {
     kinds.into_iter().fold(Kind::Other, |a, k| match (a, k) { (Kind::Film, _) | (_, Kind::Film) => Kind::Film, (Kind::Music, _) | (_, Kind::Music) => Kind::Music, _ => Kind::Other })

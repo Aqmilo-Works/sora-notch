@@ -205,6 +205,16 @@ pub(crate) fn shell_image(path: String, icon_only: bool) -> AppResult<String> {
     Ok(format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(png.into_inner())))
 }
 
+/// What this computer is called in texts, and its own name on phones and other devices.
+pub(crate) const MACHINE: &str = "PC";
+pub(crate) fn computer_name() -> String { std::env::var("COMPUTERNAME").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| MACHINE.into()) }
+/// Marks a received file as from outside, as a browser does, so Windows warns before running it. Best effort: a drive
+/// without alternate streams (FAT, exFAT) cannot hold the mark.
+pub(crate) fn mark_from_outside(path: &std::path::Path) {
+    let mut mark = path.as_os_str().to_owned();
+    mark.push(":Zone.Identifier");
+    let _ = std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
+}
 /// Newer chat helpers come from the signed manifest (chat_updates.rs).
 pub(crate) const CHAT_HELPER_UPDATES: bool = true;
 /// A tray icon as in the macOS menu bar: Open, Settings, Collapse and Quit.

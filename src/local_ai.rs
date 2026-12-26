@@ -38,27 +38,12 @@ pub struct Part {
 /// with VAD Whisper Base takes about half the time and Whisper Small gets more accurate (it no longer skips stretches);
 /// q5_1 keeps Base's accuracy at 40% of its size but costs Small 7 points, so Small stays full.
 pub const CATALOG: &[Part] = &[
-    #[cfg(win)]
     Part { id: "speech-engine", group: "transcript", kind: "engine", name: "speech.cpp 0.11.2", detail: "speech.cpp 0.11.2", license: "MIT", url: "https://github.com/nyosegawa/speech.cpp/releases/download/v0.11.2/speech-0.11.2-windows-x64-vulkan.zip", sha256: "2cf46f0351a2a90b9ce0bfb83cf63ac209ca31c88df9a5bc0126898a20a58586", size: 29726411, min_ram_gb: 0.0 },
-    #[cfg(win)]
     Part { id: "speech-vad", group: "transcript", kind: "helper", name: "Silero VAD 6.2", detail: "Silero VAD 6.2", license: "MIT", url: "https://huggingface.co/sakasegawa/silero-vad-GGUF/resolve/7fcb7aa2a70c312f8579fc987b3e1cdecf9321ca/silero-vad-309K-v6.2-F32.gguf", sha256: "2fc312514e5fc4fa4ffd02b25c76a4853fa4130e8fb9777d01502183b01238cb", size: 1238624, min_ram_gb: 0.0 },
-    #[cfg(win)]
     Part { id: "asr-0.6b", group: "transcript", kind: "model", name: "Qwen3-ASR 0.6B", detail: "Q8, local recognition", license: "Apache-2.0", url: "https://huggingface.co/sakasegawa/Qwen3-ASR-0.6B-GGUF/resolve/ee78f8709547f39bea3b924a16c72403826cac92/Qwen3-ASR-0.6B-Q8_0.gguf", sha256: "416e10c15b4a3d9002bd337d18fc450233fdf68502b6e10d1379d2789838afd0", size: 841502336, min_ram_gb: 0.0 },
-    #[cfg(win)]
     Part { id: "asr-1.7b", group: "transcript", kind: "model", name: "Qwen3-ASR 1.7B", detail: "Q8, local recognition", license: "Apache-2.0", url: "https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF/resolve/81e2423d24073cdeeccb5951df16accc89e075a2/Qwen3-ASR-1.7B-Q8_0.gguf", sha256: "5f219b78a1d9c3b9e97da27708b36f8a0bc1bfc1650b541c0a6dbaf87c9a62d0", size: 2176109216, min_ram_gb: 0.0 },
     #[cfg(win)]
     Part { id: "llama-vulkan", group: "summary", kind: "engine", name: "Summary engine (Vulkan)", detail: "Summary engine (Vulkan)", license: "MIT", url: "https://github.com/ggml-org/llama.cpp/releases/download/b12318/llama-b12318-bin-win-vulkan-x64.zip", sha256: "bbf0403e8608f8638073842c71a6e8ddeed6bc8aa5d89e4d569994d57ddc8a10", size: 38052654, min_ram_gb: 0.0 },
-    #[cfg(not(win))]
-    Part { id: "whisper-engine", group: "transcript", kind: "engine", name: "Transcript engine", detail: "whisper.cpp b5454, CPU (x64)", license: "MIT", url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip", sha256: "6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb", size: 8928640, min_ram_gb: 0.0 },
-    #[cfg(not(win))]
-    Part { id: "whisper-base-q5", group: "transcript", kind: "model", name: "Whisper Base", detail: "Fast, 4 GB RAM", license: "MIT (OpenAI Whisper)", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin", sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", size: 59707625, min_ram_gb: 0.5 },
-    #[cfg(not(win))]
-    Part { id: "whisper-small", group: "transcript", kind: "model", name: "Whisper Small", detail: "Accurate, 8 GB RAM", license: "MIT (OpenAI Whisper)", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin", sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b", size: 487601967, min_ram_gb: 2.0 },
-    #[cfg(not(win))]
-    Part { id: "whisper-turbo", group: "transcript", kind: "model", name: "Whisper Large V3 Turbo", detail: "Most accurate, 16 GB RAM", license: "MIT (OpenAI Whisper)", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin", sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", size: 574041195, min_ram_gb: 2.0 },
-    // A helper, not a model: Whisper skips the silence it marks (faster, and no made-up lines in quiet stretches).
-    #[cfg(not(win))]
-    Part { id: "whisper-vad", group: "transcript", kind: "helper", name: "Voice detection", detail: "Silero VAD v6.2: skips silence", license: "MIT", url: "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin", sha256: "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987", size: 885098, min_ram_gb: 0.0 },
     // Voice separation (installed with every transcript package, 2026-11-17): sherpa-onnx v2.0.1 (GitHub release digest), the pyannote segmentation 3.0
     // model (int8, Hugging Face LFS SHA-256) and 3D-Speaker's ERes2Net VoxCeleb embedding (SHA-256 of the release file,
     // which lists no digest). Picked on sherpa's 2- and 4-speaker samples compressed to Opus like a recording: with
@@ -67,34 +52,26 @@ pub const CATALOG: &[Part] = &[
     Part { id: "speaker-seg", group: "speakers", kind: "helper", name: "Speech turns", detail: "pyannote segmentation 3.0", license: "MIT", url: "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.int8.onnx", sha256: "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d", size: 1540506, min_ram_gb: 0.0 },
     Part { id: "speaker-voice", group: "speakers", kind: "model", name: "Voice separation", detail: "Tells speakers apart", license: "Apache-2.0 (3D-Speaker)", url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx", sha256: "c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee", size: 26485264, min_ram_gb: 0.5 },
     Part { id: "llama-engine", group: "summary", kind: "engine", name: "Summary engine", detail: "llama.cpp b12318, CPU (x64)", license: "MIT", url: "https://github.com/ggml-org/llama.cpp/releases/download/b12318/llama-b12318-bin-win-cpu-x64.zip", sha256: "df4b8ca49b5d21202238faafe6685affcd3012dcc523be1ad0d74fda6a72c235", size: 25084375, min_ram_gb: 0.0 },
-    #[cfg(not(win))]
-    Part { id: "qwen35-0.8b", group: "summary", kind: "model", name: "Qwen3.5 0.8B", detail: "Key points only", license: "Apache-2.0", url: "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf", sha256: "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517", size: 532517120, min_ram_gb: 1.5 },
     Part { id: "qwen35-2b", group: "summary", kind: "model", name: "Qwen3.5 2B", detail: "Topics and action items", license: "Apache-2.0", url: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf", sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223", size: 1280835840, min_ram_gb: 2.5 },
     Part { id: "qwen35-4b", group: "summary", kind: "model", name: "Qwen3.5 4B", detail: "Detailed, for long meetings", license: "Apache-2.0", url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf", sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", size: 2740937888, min_ram_gb: 4.5 },
 ];
 /// Parts an older Sora offered; their files are deleted (Whisper Tiny, Qwen2.5, full-size Whisper Base).
 const RETIRED: [&str; 4] = ["whisper-tiny", "qwen-0.5b", "qwen-1.5b", "whisper-base"];
 fn clean_retired(root: &Path) {
-    for &id in RETIRED.iter().chain(RETIRED_PLATFORM.iter()) {
+    for &id in RETIRED.iter().chain(RETIRED_WHISPER.iter()) {
         for ext in ["bin", "part"] { let _ = fs::remove_file(root.join(format!("{id}.{ext}"))); }
     }
-    #[cfg(win)]
-    {
-        let _ = fs::remove_file(root.join("whisper-engine.zip"));
-        for dir in ["whisper-engine", "whisper-engine.previous", "whisper-engine.unpacking"] {
-            let path = root.join(dir);
-            if let Ok(resolved) = path.canonicalize() {
-                if resolved.parent() == root.canonicalize().ok().as_deref() && resolved.file_name() == path.file_name() {
-                    let _ = fs::remove_dir_all(path);
-                }
+    let _ = fs::remove_file(root.join("whisper-engine.zip"));
+    for dir in ["whisper-engine", "whisper-engine.previous", "whisper-engine.unpacking"] {
+        let path = root.join(dir);
+        if let Ok(resolved) = path.canonicalize() {
+            if resolved.parent() == root.canonicalize().ok().as_deref() && resolved.file_name() == path.file_name() {
+                let _ = fs::remove_dir_all(path);
             }
         }
     }
 }
-#[cfg(win)]
-const RETIRED_PLATFORM: &[&str] = &["whisper-base-q5", "whisper-small", "whisper-turbo", "whisper-vad", "whisper-engine", "qwen35-0.8b"];
-#[cfg(not(win))]
-const RETIRED_PLATFORM: &[&str] = &[];
+const RETIRED_WHISPER: &[&str] = &["whisper-base-q5", "whisper-small", "whisper-turbo", "whisper-vad", "whisper-engine", "qwen35-0.8b"];
 fn part(id: &str) -> Option<&'static Part> { CATALOG.iter().find(|p| p.id == id) }
 /// Only these hosts may serve a download (redirects included). Pure; tested.
 pub fn host_allowed(host: &str) -> bool {
@@ -280,7 +257,7 @@ pub async fn ai_download(app: AppHandle, id: String) -> Result<(), String> {
     }
     result
 }
-#[cfg(test)]
+#[cfg(all(test, win))]
 async fn fetch(app: &AppHandle, p: &Part, dest: &Path) -> Result<(), String> {
     fetch_source(app,p.id,&p.into(),dest).await
 }
@@ -416,33 +393,14 @@ pub fn ai_remove(app: AppHandle, id: String) -> Result<(), String> {
 pub struct Hardware { pub ram_gb: f64, pub free_ram_gb: f64, pub cores: usize, pub avx2: bool, pub disk_free_gb: f64, pub on_battery: bool, pub battery: Option<u8> }
 fn gb(b: u64) -> String { format!("{:.1} GB", b as f64 / 1073741824.0) }
 /// The three bundles, by the PC's total memory: (name, transcript model, summary model).
-#[cfg(any(not(win), test))]
+#[cfg(test)]
 pub const TIERS: [(&str, &str, &str); 3] = [("Sora AI Lite", "whisper-base-q5", "qwen35-0.8b"), ("Sora AI Balanced", "whisper-small", "qwen35-2b"), ("Sora AI Powerful", "whisper-turbo", "qwen35-4b")];
-/// The bundle for this PC from its total memory (under 8 GB Lite, under 16 GB Balanced, else Powerful), one step lower
-/// with fewer than 4 threads, Lite without AVX2. The summary model must also fit the memory free now: else a smaller
-/// one, or none (pure; tested).
-#[cfg(not(win))]
-pub fn recommend(ram_gb: f64, free_ram_gb: f64, cores: usize, avx2: bool) -> (&'static str, &'static str, Option<&'static str>, Vec<String>) {
-    let mut notes = vec![];
-    // Windows reports a little under the installed memory (8 GB shows as 7.8).
-    let mut tier: usize = if ram_gb < 7.5 { 0 } else if ram_gb < 15.0 { 1 } else { 2 };
-    if cores < 4 { tier = tier.saturating_sub(1); }
-    if !avx2 { tier = 0; notes.push("This CPU lacks AVX2: expect slow transcripts.".to_string()); }
-    let (name, whisper, wanted) = TIERS[tier];
-    let fits = |id: &str| part(id).is_some_and(|p| free_ram_gb >= p.min_ram_gb);
-    let summary = TIERS[..=tier].iter().rev().map(|t| t.2).find(|id| fits(id));
-    if summary != Some(wanted) { notes.push(if summary.is_some() { "Less memory is free now: a smaller summary model fits.".into() } else { "Too little free memory for a summary model now.".into() }); }
-    (name, whisper, summary, notes)
-}
-
-#[cfg(win)]
 fn meeting_tier(ram_gb: f64, cores: usize, avx2: bool) -> &'static str {
     // Pro from 8 GB (shown as 7.0-7.8 with an integrated GPU's share): on the CPU alone it needs 2.4 GB for the
     // transcript and 3.1 GB for the summary, one after the other. Lite scored 62% against Pro's 91% on the summary set.
     if avx2 && cores >= 4 && ram_gb >= 7.0 { "Pro" } else { "Lite" }
 }
 
-#[cfg(win)]
 fn recommend(ram_gb: f64, _free_ram_gb: f64, cores: usize, avx2: bool) -> (&'static str, &'static str, Option<&'static str>, Vec<String>) {
     match meeting_tier(ram_gb, cores, avx2) {
         "Pro" => ("Pro", "asr-1.7b", Some("qwen35-4b"), vec![]),
@@ -667,7 +625,6 @@ fn active_asr(app: &AppHandle, prefs: &crate::desktop::Preferences) -> Option<&'
     let Some(p) = part(&prefs.meeting_asr).filter(model).or_else(|| part(wanted).filter(model)).or_else(|| CATALOG.iter().find(model)) else { return None };
     Some(p)
 }
-#[cfg(win)]
 pub(crate) use meeting_qwen::live_transcript;
 /// Right after a recording is saved: its transcript starts by itself when a transcript package is installed (Settings
 /// installs one with the recorder), with this PC's recommended model if present and the language set in Settings.
@@ -722,12 +679,10 @@ fn transcript_ready(app: &AppHandle, p: &Part) -> bool {
     installed(app,p) && engine_exe(app,transcript_engine(p)).is_some() && (transcript_engine(p) != "speech-engine" || part("speech-vad").is_some_and(|vad| installed(app,vad)))
 }
 fn transcript_engine(p: &Part) -> &'static str { if p.id.starts_with("asr-") { "speech-engine" } else { "whisper-engine" } }
-#[cfg(win)]
 #[path = "meeting_qwen.rs"]
 mod meeting_qwen;
 fn transcribe(app: &AppHandle, id: &str, wav: &Path, p: &Part, exe: &Path, lang: &str, mode: &str) -> Result<Transcript, String> {
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
-    #[cfg(win)]
     if transcript_engine(p) == "speech-engine" { return meeting_qwen::run(app, id, wav, p, exe, lang, mode); }
     let input = work.path().join("in.wav");
     job_set(app, 2, "Preparing audio");
@@ -801,7 +756,7 @@ fn transcribe(app: &AppHandle, id: &str, wav: &Path, p: &Part, exe: &Path, lang:
     let t = Transcript { id: id.into(), model: p.id.into(), language, created: now_ms(), audio_s, processing_s, segments, edited: false, names: Default::default() };
     save_transcript(wav, &t)?;
     // Real speed on this PC, for the next estimate: seconds of work per second of audio (RTF).
-    if audio_s > 5.0 { let mut b = bench(app); b.insert(format!("{}:{mode}", p.id), processing_s / audio_s); if let Ok(bp) = bench_path(app) { let _ = fs::write(bp, serde_json::to_vec(&b).unwrap_or_default()); } }
+    if audio_s > 5.0 && id != "window" { let mut b = bench(app); b.insert(format!("{}:{mode}", p.id), processing_s / audio_s); if let Ok(bp) = bench_path(app) { let _ = fs::write(bp, serde_json::to_vec(&b).unwrap_or_default()); } }
     Ok(t)
 }
 /// The voice package's program and its two models, when all of it is installed.
@@ -902,7 +857,7 @@ pub(crate) fn save_summary(wav: &Path, t: &Transcript, out: &Value) -> Result<()
 pub fn export_text(t: &Transcript, title: &str, format: &str) -> Option<String> {
     Some(match format {
         "txt" => t.segments.iter().map(|s| format!("[{}] {}{}", mmss(s.start), who(&t.names, s), s.text)).collect::<Vec<_>>().join("\n") + "\n",
-        "md" => format!("# {title}\n\n_Transcript made on this PC by {} ({}). May contain mistakes._\n\n", t.model, t.language) + &t.segments.iter().map(|s| format!("**{}** {}{}", mmss(s.start), who(&t.names, s), s.text)).collect::<Vec<_>>().join("\n\n") + "\n",
+        "md" => format!("# {title}\n\n_Transcript made on this {} by {} ({}). May contain mistakes._\n\n", crate::platform::MACHINE, t.model, t.language) + &t.segments.iter().map(|s| format!("**{}** {}{}", mmss(s.start), who(&t.names, s), s.text)).collect::<Vec<_>>().join("\n\n") + "\n",
         "srt" => t.segments.iter().enumerate().map(|(i, s)| format!("{}\n{} --> {}\n{}{}\n", i + 1, stamp(s.start, true), stamp(s.end, true), who(&t.names, s), s.text)).collect::<Vec<_>>().join("\n"),
         "vtt" => "WEBVTT\n\n".to_string() + &t.segments.iter().map(|s| format!("{} --> {}\n{}{}\n", stamp(s.start, false), stamp(s.end, false), who(&t.names, s), s.text)).collect::<Vec<_>>().join("\n"),
         "json" => serde_json::to_string_pretty(t).ok()?,
@@ -986,7 +941,7 @@ pub(crate) fn summary_doc(app: &AppHandle, id: &str, md: bool) -> Result<String,
     let model = saved.get("model").and_then(Value::as_str).unwrap_or("");
     let by = match saved.get("cloud").and_then(Value::as_str) {
         Some(c) => format!("{c} ({}, cloud AI)", model.split_once(':').map_or(model, |x| x.1)),
-        None => format!("{} on this PC", part(model).map_or(model, |p| p.name)),
+        None => format!("{} on this {}", part(model).map_or(model, |p| p.name), crate::platform::MACHINE),
     };
     let text = summary_text(&saved, &t.segments, &title, &recorded_on(id), &by, md);
     Ok(text)
@@ -1470,22 +1425,7 @@ mod tests {
         for p in CATALOG { assert!(p.url.starts_with("https://") && p.sha256.len() == 64 && p.size > 0, "{}", p.id); }
     }
     #[test]
-    #[cfg(not(win))]
-    fn models_fit_the_free_memory() {
-        assert_eq!(recommend(3.8, 2.0, 4, true), ("Sora AI Lite", "whisper-base-q5", Some("qwen35-0.8b"), vec![]));
-        assert_eq!(recommend(7.8, 4.0, 8, true), ("Sora AI Balanced", "whisper-small", Some("qwen35-2b"), vec![]));
-        assert_eq!(recommend(31.8, 12.0, 16, true), ("Sora AI Powerful", "whisper-turbo", Some("qwen35-4b"), vec![]));
-        assert_eq!(recommend(15.8, 3.0, 16, true).2, Some("qwen35-2b"), "a smaller summary model when memory is busy");
-        assert_eq!(recommend(7.8, 1.0, 8, true).2, None, "no summary model on a nearly full PC");
-        assert_eq!(recommend(31.8, 12.0, 2, true).1, "whisper-small", "few threads: one step lower");
-        assert_eq!(recommend(31.8, 12.0, 16, false).1, "whisper-base-q5", "no AVX2: Lite");
-        for (_, w, q) in TIERS { assert!(part(w).is_some() && part(q).is_some()); }
-        assert_eq!(threads_for("eco", 16).0, 4);
-        assert_eq!(threads_for("fast", 1).0, 1);
-    }
-    #[cfg(win)]
-    #[test]
-    fn windows_packages_follow_hardware_and_retire_only_obsolete_parts() {
+    fn packages_follow_hardware_and_retire_only_obsolete_parts() {
         assert_eq!(meeting_tier(31.6, 12, true), "Pro");
         assert_eq!(meeting_tier(7.8, 8, true), "Pro");
         assert_eq!(meeting_tier(7.3, 4, true), "Pro");
@@ -1500,7 +1440,7 @@ mod tests {
         clean_retired(dir.path());
         for name in ["whisper-small.bin", "whisper-turbo.part", "qwen35-0.8b.bin", "whisper-engine"] { assert!(!dir.path().join(name).exists()); }
         for name in ["qwen35-4b.part", "qwen35-2b.bin", "speaker-seg.bin"] { assert!(dir.path().join(name).exists()); }
-        for id in RETIRED_PLATFORM { assert!(part(id).is_none()); }
+        for id in RETIRED_WHISPER { assert!(part(id).is_none()); }
     }
     #[test]
     fn whisper_json_becomes_segments() {

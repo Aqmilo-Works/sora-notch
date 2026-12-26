@@ -1,6 +1,6 @@
 //! The Agents tab's extras, as in Coucou: start a Claude Code session from the notch, drop a file's path into a session,
 //! sounds for agent moments (yours can replace them), and the weekly recap.
-//! Behaviour follows Coucou (github.com/louis-cfm/coucou, MIT, Copyright (c) 2026 Louis Raillé; see THIRD-PARTY-NOTICES.md).
+//! Behaviour follows Coucou (github.com/louis-cfm/coucou, MIT, Copyright (c) 2026 Louis Raillé; see NOTICES.md).
 #![cfg_attr(not(win), allow(dead_code))]
 use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Mutex};
 use serde::{Deserialize, Serialize};

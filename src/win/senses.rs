@@ -3,7 +3,11 @@
 //! looked at. Nothing is sent anywhere, except the weather's coordinates to Open-Meteo (as the weather widget does).
 use std::{path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use base64::Engine;
-use windows::{core::{w, PCWSTR, PWSTR}, Win32::{Foundation::*, Globalization::*, System::{Registry::*, SystemInformation::{GetLocalTime, GetTickCount}, Threading::*}, UI::{Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO}, WindowsAndMessaging::*}}};
+// What it asks of the system: here on Windows, in mac/senses.rs on a Mac.
+#[cfg_attr(not(win), path = "../mac/senses.rs")]
+#[cfg_attr(win, path = "senses_os.rs")]
+mod os;
+use os::*;
 use crate::media_kind::{busiest, kind, Kind};
 
 const LOOK_EVERY: Duration = Duration::from_millis(1500);
@@ -57,64 +61,6 @@ pub fn weather_seen(place: (f64, f64), answer: &serde_json::Value) {
 }
 fn place_file() -> Option<PathBuf> { use tauri::Manager; super::APP.get()?.path().app_data_dir().ok().map(|d| d.join("mascot-weather.json")) }
 
-// ---------------------------------------------------------------- Windows
-fn text(buf: &[u16]) -> String { String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())]).trim().to_string() }
-fn clock() -> (u32, String, String) {
-    unsafe {
-        let mut buf = [0u16; 64];
-        GetTimeFormatEx(PCWSTR::null(), TIME_NOSECONDS, None, PCWSTR::null(), Some(&mut buf));
-        let time = text(&buf);
-        let mut buf = [0u16; 64];
-        GetDateFormatEx(PCWSTR::null(), ENUM_DATE_FORMATS_FLAGS(0), None, w!("ddd, d MMM"), Some(&mut buf), PCWSTR::null());
-        (GetLocalTime().wHour as u32, time, text(&buf))
-    }
-}
-/// Seconds since the keyboard or the mouse was last used.
-fn untouched() -> u32 {
-    let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-    if unsafe { GetLastInputInfo(&mut i) }.as_bool() { unsafe { GetTickCount() }.wrapping_sub(i.dwTime) / 1000 } else { 0 }
-}
-/// A running program's file, None once it has ended.
-fn program(pid: u32) -> Option<String> {
-    unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let (mut buf, mut len, mut code) = ([0u16; 1024], 1024u32, 0u32);
-        let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok() && GetExitCodeProcess(process, &mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
-        let _ = CloseHandle(process);
-        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
-    }
-}
-/// The window in front: its program and its title (None for Sora itself).
-fn front() -> Option<(u32, String, String)> {
-    unsafe {
-        let window = GetForegroundWindow();
-        let mut pid = 0;
-        GetWindowThreadProcessId(window, Some(&mut pid));
-        if pid == 0 || pid == std::process::id() { return None; }
-        let mut buf = [0u16; 256];
-        GetWindowTextW(window, &mut buf);
-        Some((pid, program(pid)?, text(&buf)))
-    }
-}
-/// Whether Windows itself knows this program as a game: the list its Game Bar and Game Mode keep.
-fn known_game(path: &str) -> bool {
-    unsafe {
-        let mut list = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, w!("System\\GameConfigStore\\Children"), 0, KEY_READ, &mut list) != ERROR_SUCCESS { return false; }
-        let mut found = false;
-        for i in 0.. {
-            let (mut name, mut len) = ([0u16; 256], 256u32);
-            if RegEnumKeyExW(list, i, PWSTR(name.as_mut_ptr()), &mut len, None, PWSTR::null(), None, None) != ERROR_SUCCESS { break; }
-            let name = PCWSTR(name.as_ptr());
-            let (mut buf, mut size, mut kind, mut four) = ([0u16; 1024], 2048u32, 0u32, 4u32);
-            let file = RegGetValueW(list, name, w!("MatchedExeFullPath"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size)) == ERROR_SUCCESS;
-            let game = RegGetValueW(list, name, w!("Type"), RRF_RT_REG_DWORD, None, Some(&mut kind as *mut u32 as _), Some(&mut four)) == ERROR_SUCCESS && kind == 1;
-            if file && game && text(&buf).eq_ignore_ascii_case(path) { found = true; break; }
-        }
-        let _ = RegCloseKey(list);
-        found
-    }
-}
 /// Started by Steam, but not games: Wallpaper Engine, SteamVR, Soundpad, Lossless Scaling, Borderless Gaming.
 const STEAM_TOOLS: [u32; 5] = [431960, 250820, 629520, 993090, 388080];
 /// A window's title as a game's name; the file's name when the title says nothing.
@@ -122,21 +68,9 @@ fn game_name(title: &str, path: &str) -> String {
     let title: String = title.chars().filter(|c| !matches!(c, '™' | '®' | '©')).collect();
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if !title.is_empty() && !title.contains(['\\', '/']) { return title; }
-    let file = path.rsplit('\\').next().unwrap_or(path);
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
     file.rsplit_once('.').map_or(file, |(s, _)| s).to_string()
 }
-/// How busy the processor was since the last call, in percent.
-fn load(last: &mut Option<(u64, u64)>) -> Option<f64> {
-    let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
-    unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.ok()?;
-    let n = |t: FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
-    // The kernel's time holds the idle time too.
-    let now = (n(idle), n(kernel) + n(user));
-    let before = last.replace(now)?;
-    let all = now.1.checked_sub(before.1).filter(|d| *d > 0)?;
-    Some(100.0 * (1.0 - now.0.saturating_sub(before.0) as f64 / all as f64))
-}
-
 // ---------------------------------------------------------------- looking
 /// An id for a title: never one of the small numbers the mascot uses for its other topics.
 fn song_id(source: &str, title: &str, artist: &str) -> u64 {
@@ -149,9 +83,10 @@ fn song_id(source: &str, title: &str, artist: &str) -> u64 {
 struct Watch { gone: u32, cover_tries: u32, game: Option<(u32, String, Instant)>, judged: Option<(String, bool, Instant)>, cpu: Option<(u64, u64)>, hot: f64, asked: Option<Instant> }
 impl Watch {
     fn media(&mut self, before: &World) -> (u64, Option<Media>, Option<Arc<Cover>>) {
-        let playing = crate::platform::media_playing().unwrap_or_default();
+        let mut playing = crate::platform::media_playing().unwrap_or_default();
+        if playing.is_empty() { playing = unnamed(); }
         let windows = if playing.is_empty() { Vec::new() } else { super::browser_titles() };
-        let kinds: Vec<Kind> = playing.iter().map(|[source, title, artist, album]| match kind(source, title, artist, album, &windows) { k => k }).collect();
+        let kinds: Vec<Kind> = playing.iter().map(|[source, title, artist, album]| match kind(source, title, artist, album, &windows) { Kind::Other if watched(source) => Kind::Film, k => k }).collect();
         // Film and music at once: the film wins.
         let best = busiest(kinds.iter().copied());
         let Some(i) = kinds.iter().position(|k| *k == best && best != Kind::Other) else {
@@ -183,7 +118,7 @@ impl Watch {
             if let Some((_, _, seen)) = self.game.as_mut().filter(|g| g.0 == pid && before.is_some()) { *seen = Instant::now(); }
             else {
                 let steam = crate::steam::steam_running();
-                let by_steam = steam != 0 && !STEAM_TOOLS.contains(&steam) && path.to_lowercase().contains("\\steamapps\\common\\");
+                let by_steam = steam != 0 && !STEAM_TOOLS.contains(&steam) && path.to_lowercase().replace('/', "\\").contains("\\steamapps\\common\\");
                 // Windows may list a new game a moment after it starts: a "no" is asked again after a minute.
                 let listed = match &self.judged { Some((p, game, at)) if *p == path && (*game || at.elapsed() < Duration::from_secs(60)) => *game, _ => { let game = known_game(&path); self.judged = Some((path.clone(), game, Instant::now())); game } };
                 if by_steam || listed {
@@ -220,13 +155,16 @@ impl Watch {
 pub fn start(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         if let Some(place) = place_file().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<(f64, f64)>(&b).ok()) { if let Ok(mut p) = PLACE.lock() { p.get_or_insert(place); } }
-        let mut watch = Watch::default();
+        let (mut watch, mut said) = (Watch::default(), None);
         loop {
             let want = crate::desktop::preferences(&app).mascot;
             let before = world();
             let (hour, time, date) = clock();
             let mut now = World { hour, time, date, unused: want.sleep > 0 && untouched() >= want.sleep * 60, ..Default::default() };
             (now.song, now.media, now.cover) = watch.media(&before);
+            // What it noticed, for a test or a bug report: never which title.
+            let film = now.media.as_ref().map(|m| m.film);
+            if film != said { eprintln!("Sora senses: {}", match film { Some(true) => "a film or video", Some(false) => "music", None => "nothing plays" }); said = film; }
             now.game = watch.game(before.game.as_ref());
             now.weather = watch.weather();
             now.overload = watch.overload(before.overload);
@@ -254,7 +192,10 @@ mod tests {
     fn it_reads_this_pc() {
         let (hour, time, date) = clock();
         assert!(hour < 24 && !time.is_empty() && !date.is_empty(), "{time} {date}");
+        #[cfg(win)]
         assert!(program(std::process::id()).is_some_and(|p| p.ends_with(".exe")) && !known_game("C:\\Windows\\explorer.exe"));
+        #[cfg(not(win))]
+        assert!(program(1 << 30).is_none() && !known_game("/System/Library/CoreServices/Finder.app"));
         let mut last = None;
         assert!(load(&mut last).is_none());
         std::thread::sleep(Duration::from_millis(60));

@@ -101,6 +101,7 @@ body.filtering .panel.active~.panel.active{margin-top:22px}
 .modal-text:empty{display:none}
 .button.primary:hover:not(:disabled){background:#dcdce0}
 .button:disabled{opacity:.5}
+.button[data-allow]:disabled{opacity:1;background:none;box-shadow:none;color:var(--dim)}
 .keys{min-width:116px;height:30px;padding:0 12px;border-radius:8px;background:#ffffff0d;box-shadow:inset 0 0 0 1px #ffffff14;font-size:12.5px;font-weight:500;font-variant-numeric:tabular-nums;flex:none;transition:background .15s,box-shadow .15s}
 .keys:hover:not(:disabled){background:#ffffff18}
 .keys.recording{box-shadow:inset 0 0 0 1.5px var(--blue);color:var(--blue)}

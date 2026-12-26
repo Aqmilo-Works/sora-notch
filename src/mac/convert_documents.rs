@@ -65,7 +65,10 @@ fn render_png(page: *mut c_void) -> Option<Vec<u8>> {
     }
 }
 
-pub(in crate::convert) fn pdf_pages(source: &Path, dest: &Path, progress: crate::convert::Progress<'_>) -> AppResult<()> {
+struct Doc(*mut c_void);
+impl Drop for Doc { fn drop(&mut self) { unsafe { CGPDFDocumentRelease(self.0) } } }
+/// A PDF that can be read, and its number of pages.
+fn open(source: &Path) -> AppResult<(Doc, usize)> {
     use std::os::unix::ffi::OsStrExt;
     let bytes = source.as_os_str().as_bytes();
     unsafe {
@@ -74,12 +77,48 @@ pub(in crate::convert) fn pdf_pages(source: &Path, dest: &Path, progress: crate:
         let doc = CGPDFDocumentCreateWithURL(url);
         CFRelease(url);
         if doc.is_null() { return Err("macOS could not open this PDF.".into()); }
-        struct Doc(*mut c_void);
-        impl Drop for Doc { fn drop(&mut self) { unsafe { CGPDFDocumentRelease(self.0) } } }
         let doc = Doc(doc);
         if CGPDFDocumentIsEncrypted(doc.0) && !CGPDFDocumentIsUnlocked(doc.0) { return Err("This PDF needs a password.".into()); }
         let pages = CGPDFDocumentGetNumberOfPages(doc.0);
         if pages == 0 { return Err("This PDF has no pages.".into()); }
+        Ok((doc, pages))
+    }
+}
+/// The text of a PDF, as on Windows: its own text first (no misread letters); a scan has none, so its pages are read by
+/// text recognition.
+pub(in crate::convert) fn pdf_text(source: &Path) -> AppResult<String> {
+    let (doc, pages) = open(source)?;
+    let own = text_layer(source).unwrap_or_default();
+    if own.chars().filter(|c| c.is_alphabetic()).count() >= 20 { return Ok(own); }
+    let mut out = String::new();
+    for i in 1..=pages.min(40) {
+        let page = unsafe { CGPDFDocumentGetPage(doc.0, i) };
+        let png = if page.is_null() { None } else { render_png(page) }.ok_or("A page could not be drawn.")?;
+        let img = image::load_from_memory(&png).map_err(err)?;
+        out.push_str(&crate::board::ocr(&img).ok_or("macOS could not read this PDF.")?);
+        out.push_str("\n\n");
+    }
+    Ok(out)
+}
+/// The text a PDF carries, through PDFKit (what Preview copies).
+fn text_layer(source: &Path) -> Option<String> {
+    use objc2::{msg_send, rc::{Allocated, Retained}, runtime::AnyClass};
+    use objc2_foundation::{NSObject, NSString, NSURL};
+    #[link(name = "PDFKit", kind = "framework")]
+    extern "C" { #[link_name = "OBJC_CLASS_$_PDFDocument"] static PDF_DOCUMENT: AnyClass; }
+    const LIMIT: usize = 400_000; // characters: a script is far shorter than this
+    let url = NSURL::fileURLWithPath(&NSString::from_str(source.to_str()?));
+    unsafe {
+        let empty: Allocated<NSObject> = msg_send![&PDF_DOCUMENT, alloc];
+        let doc: Option<Retained<NSObject>> = msg_send![empty, initWithURL: &*url];
+        let text: Option<Retained<NSString>> = msg_send![&*doc?, string];
+        Some(text?.to_string().chars().take(LIMIT).collect())
+    }
+}
+
+pub(in crate::convert) fn pdf_pages(source: &Path, dest: &Path, progress: crate::convert::Progress<'_>) -> AppResult<()> {
+    let (doc, pages) = open(source)?;
+    unsafe {
         let mut zip = ZipWriter::new(BufWriter::new(File::create(dest).map_err(err)?));
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         for i in 1..=pages {

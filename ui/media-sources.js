@@ -1,3 +1,4 @@
+import {MACHINE} from './logic.js';
 // Source IDs come from Windows SMTC, not from song titles or artists.
 const sources=[
   [
@@ -110,5 +111,5 @@ const sources=[
 export function mediaSourceInfo(source=''){
  const id=String(source||'').toLowerCase();
  const match=sources.find(([, ,aliases])=>aliases.some(alias=>id.includes(alias)));
- return match?{icon:match[0],label:match[1],known:true}:{icon:'media',label:source?'Media player · '+source:'Windows media player',known:false};
+ return match?{icon:match[0],label:match[1],known:true}:{icon:'media',label:source?'Media player · '+(MACHINE==='Mac'?source.split('.').pop():source):MACHINE==='Mac'?'Media player':'Windows media player',known:false};
 }

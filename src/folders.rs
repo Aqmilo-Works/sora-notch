@@ -15,9 +15,9 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<(String, PathBuf, 
     let mut entries: Vec<_> = std::fs::read_dir(dir).map_err(|_| format!("Cannot read {prefix}."))?.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
-        // Links are left out: they could lead anywhere.
+        // Links are left out: they could lead anywhere. So is the Finder's own note in a Mac's folder.
         let Ok(kind) = entry.file_type() else { continue };
-        if kind.is_symlink() { continue; }
+        if kind.is_symlink() || entry.file_name() == ".DS_Store" { continue; }
         let name = format!("{prefix}/{}", entry.file_name().to_string_lossy());
         if kind.is_dir() { walk(&entry.path(), &name, depth + 1, out)?; }
         else if kind.is_file() { out.push((name, entry.path(), entry.metadata().map_or(0, |m| m.len()))); }

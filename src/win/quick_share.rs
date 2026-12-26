@@ -32,14 +32,10 @@ pub(super) fn advertise(endpoint: &str, name: &str, port: u16, rng: &SystemRando
         if !inst.is_null() { DnsServiceFreeInstance(inst); }
     }
     const PENDING: u32 = 9506; // DNS_REQUEST_PENDING
-    let b64 = |v: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v);
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let mut id = vec![0x23u8];
-    id.extend_from_slice(endpoint.as_bytes());
-    id.extend_from_slice(&[0xFC, 0x9F, 0x5E, 0, 0]);
-    let host = std::env::var("COMPUTERNAME").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "PC".into());
-    let (service, host) = (wide(&format!("{}.{}", b64(&id), SERVICE.trim_end_matches('.'))), wide(&format!("{host}.local")));
-    let (key, value) = (wide("n"), wide(&b64(&endpoint_info(name, rng))));
+    let (id, info) = announcement(endpoint, name, rng);
+    let (service, host) = (wide(&format!("{id}.{}", SERVICE.trim_end_matches('.'))), wide(&format!("{}.local", crate::platform::computer_name())));
+    let (key, value) = (wide("n"), wide(&info));
     let (keys, values) = ([PCWSTR(key.as_ptr())], [PCWSTR(value.as_ptr())]);
     // No addresses given: Windows answers with whatever the PC has at that moment, so a Wi-Fi change needs nothing.
     let instance = unsafe { DnsServiceConstructInstance(PCWSTR(service.as_ptr()), PCWSTR(host.as_ptr()), None, None, port, 0, 0, 1, keys.as_ptr(), values.as_ptr()) };

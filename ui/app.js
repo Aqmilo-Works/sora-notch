@@ -10,7 +10,7 @@ import {initFeatures} from './features.js';
 import {initLabs} from './labs.js';
 import {PRAYER_METHODS,DEFAULT_METHOD,PRAYERS,PRAYER_NAMES,timesFor} from './prayer.js';
 import {hasCjk,romanizeLines} from './vendor/cjk.js';
-import {monthDays,alarmTimes,dueLabel,parseLrc,timerRemaining,dateKey,formatTime,fileSize,weatherLabel,skyOf,isFutureEvent,lyricChunks,vocalParts,lyricSections,reconcileMedia,expireDone} from './logic.js';
+import {monthDays,alarmTimes,dueLabel,parseLrc,timerRemaining,dateKey,formatTime,fileSize,weatherLabel,skyOf,isFutureEvent,lyricChunks,vocalParts,lyricSections,reconcileMedia,expireDone,MACHINE} from './logic.js';
 const $ = id => document.getElementById(id);
 const paths = {
  board:'<path d="M9 5H7.5A2.5 2.5 0 0 0 5 7.5v11A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5v-11A2.5 2.5 0 0 0 16.5 5H15"/><rect x="9" y="3" width="6" height="4" rx="1.5"/>',
@@ -65,10 +65,17 @@ const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] 
 for(const [id,name] of Object.entries({'info-button':'info','recap-button':'recap','history-button':'history','peer-off':'power','settings-button':'settings','shelf-clear':'trash','board-clear':'trash','history-clear':'trash','calendar-prev':'left','calendar-next':'right','timer-play':'play',previous:'previous',next:'next','play-pause':'play','tray-symbol':'shelf','home-edit':'edit','todo-add':'add','add-event':'add','water-drank':'add','water-undo':'less','alarm-add':'add','markets-edit':'edit','pick-prev':'left','pick-next':'right'})) $(id).innerHTML = icon(name);
 document.querySelectorAll('[data-tab]').forEach(b => b.innerHTML = icon(b.dataset.tab));
 const native = !!window.__TAURI__;
-if(/Macintosh|Mac OS X/.test(navigator.userAgent))document.documentElement.classList.add('mac');
+if(MACHINE==='Mac'){
+ document.documentElement.classList.add('mac');
+ // index.html is written for a PC.
+ const texts=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+ for(let n=texts.nextNode();n;n=texts.nextNode())if(/\bPC\b/.test(n.nodeValue))n.nodeValue=n.nodeValue.replace(/\bPC\b/g,'Mac');
+}
 // Panel mode: the native notch draws the notch and the mascot and opens this page only while the panel is open (?panel&scale=&tab=).
 const PANEL = new URLSearchParams(location.search).has('panel');
 if (PANEL) document.body.classList.add('panel-mode');
+// Under a MacBook's camera housing the page starts below black, not at the screen's edge.
+document.documentElement.classList.toggle('camera', new URLSearchParams(location.search).has('camera'));
 const invoke = (command,args={}) => native ? window.__TAURI__.core.invoke(command,args) : Promise.reject(new Error('Run Sora.exe to use Windows features'));
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback}}
 function persist(key,value){localStorage.setItem(key,JSON.stringify(value))}
@@ -361,8 +368,9 @@ async function renderSystem(){if(!native||systemBusy||!homeWidgets?.has('system'
  const pct=v=>v==null?'—':Math.round(v)+'%',mem=s.mem_total?s.mem_used/s.mem_total*100:null;
  const net='↓ '+rate(s.down)+'  ↑ '+rate(s.up);if($('sys-net').textContent!==net)$('sys-net').textContent=net;
  // Rebuild the rows only when a shown value or bar changes (most seconds nothing does).
- // CPU with its clock now, GPU with its temperature (when the driver reports one).
- const cpuText=pct(s.cpu)+(s.cpu_ghz?' · '+s.cpu_ghz.toFixed(2)+' GHz':''),gpuText=pct(s.gpu)+(s.gpu_temp?' · '+Math.round(s.gpu_temp)+'°C':'');
+ // CPU with its clock now, GPU with its temperature (when the driver reports one). A Mac tells neither: how hot it runs, and
+ // the memory its GPU uses.
+ const cpuText=pct(s.cpu)+(s.cpu_ghz?' · '+s.cpu_ghz.toFixed(2)+' GHz':s.heat!=null?' · '+['Cool','Warm','Hot','Very hot'][s.heat]:''),gpuText=pct(s.gpu)+(s.gpu_temp?' · '+Math.round(s.gpu_temp)+'°C':s.gpu_mem?' · '+(s.gpu_mem/GB).toFixed(1)+' GB':'');
  const seg=v=>litCount(v??0,16),key=[cpuText,seg(s.cpu),gpuText,seg(s.gpu),s.mem_total?(s.mem_used/GB).toFixed(1):'',seg(mem),pct(s.disk),seg(s.disk)].join();if(key===systemShown&&$('sys-list').childElementCount)return;systemShown=key;
  $('sys-list').replaceChildren(sysRow('CPU',s.cpu,cpuText),sysRow('GPU',s.gpu,gpuText),sysRow('Memory',mem,s.mem_total?(s.mem_used/GB).toFixed(1)+' / '+Math.round(s.mem_total/GB)+' GB':'—'),sysRow('Disk',s.disk,pct(s.disk)))}
 let todoAnytime=true,todoDaily=false,alarmRepeat=false;
@@ -494,11 +502,13 @@ function greet(){
  const face=$('mascot');face.classList.remove('intro-hidden');face.classList.add('intro-pop');playIntro(true);
  setTimeout(()=>face.classList.remove('intro-pop'),700);clearTimeout(greetTimeout);greetTimeout=setTimeout(()=>$('notch').classList.remove('mascot-calm'),3300);
 }
+// Two drawn frames; a page that is not on screen gets none on a Mac, so at most a quarter second.
+const twoFrames=()=>new Promise(r=>{requestAnimationFrame(()=>requestAnimationFrame(r));setTimeout(r,250)});
 async function startupReveal(){
  const shown=await invoke('window_visible').catch(()=>true);
  if(!shown||document.body.classList.contains('edge'))return;
  // Let fonts and the first paint settle so none of it lands in the middle of the capsule's growth.
- await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));   // hidden at launch: the first reveal plays the greeting (maybeIntro)
+ await document.fonts.ready;await twoFrames();   // hidden at launch: the first reveal plays the greeting (maybeIntro)
  prepareGreeting();introDone=true;if(edgeHandleEnabled){await peekFromEdge()}else{await slidePanel(true);await wait(140)}greet();
 }
 // fromCapsule: the capsule's blink already opened into the mascot, so the greeting is only the wink (no hide-and-pop again).
@@ -540,7 +550,7 @@ function setAlbumArt(src){
  albumArt.classList.add('hidden');
  if(src)albumArt.src=src;else{albumArt.removeAttribute('src');backdrop.classList.remove('on')}
 }
-function renderMedia(){const m=media;$('notch').classList.toggle('playing',!!m?.playing);$('track-title').textContent=m?.title||(m?'Untitled':'No music');$('track-artist').textContent=m?.artist|| (m?'Windows media is active':'Play a song.');setSourceLogo(m?.source||'');$('playback-label').textContent=m?(m.playing?'NOW PLAYING':'PAUSED'):'WINDOWS MEDIA';setAlbumArt(m?.artwork);$('play-pause').innerHTML=icon(m?.playing?'pause':'play');;$('play-pause').disabled=!m?.can_play;$('next').disabled=!m?.can_next;$('previous').disabled=!m?.can_previous;$('seek').disabled=!m?.can_seek||!m?.duration;if(document.activeElement!==$('seek')){$('seek').max=m?.duration||100;$('seek').value=m?.position||0}updateSeekFill();$('elapsed').textContent=formatTime(m?.position);$('duration').textContent=formatTime(m?.duration);renderLyrics()}
+function renderMedia(){const m=media;$('notch').classList.toggle('playing',!!m?.playing);$('track-title').textContent=m?.title||(m?'Untitled':'No music');$('track-artist').textContent=m?.artist|| (m?(MACHINE==='Mac'?'Media is active':'Windows media is active'):'Play a song.');setSourceLogo(m?.source||'');$('playback-label').textContent=m?(m.playing?'NOW PLAYING':'PAUSED'):MACHINE==='Mac'?'MEDIA':'WINDOWS MEDIA';setAlbumArt(m?.artwork);$('play-pause').innerHTML=icon(m?.playing?'pause':'play');;$('play-pause').disabled=!m?.can_play;$('next').disabled=!m?.can_next;$('previous').disabled=!m?.can_previous;$('seek').disabled=!m?.can_seek||!m?.duration;if(document.activeElement!==$('seek')){$('seek').max=m?.duration||100;$('seek').value=m?.position||0}updateSeekFill();$('elapsed').textContent=formatTime(m?.position);$('duration').textContent=formatTime(m?.duration);renderLyrics()}
 // ---- Alarm widget: daily alarms that ring through the notch (sync_calendar_notices with kind "alarm"), kept per user.
 let alarms=read('sora.alarms',[]);if(!Array.isArray(alarms))alarms=[];
 // Alarms saved before the repeat switch existed rang every day.
@@ -847,7 +857,7 @@ async function initPanel(){
  // Closing: the native notch cuts the page to its shape; the contents shrink and fade inside it so nothing shows half cut or over the face.
  await listen('panel-hide',()=>{clearTimeout(trayHoldTimer);document.body.classList.add('closing');if(EDITOR_TABS.includes(currentTab))setTimeout(()=>tab('home'),260)});
  await listen('panel-show',()=>{if(PANEL&&native)invoke('panel_view',{name:currentTab}).catch(()=>{});if(native)invoke('take_open_tab').then(n=>n&&tab(n)).catch(()=>{});document.body.classList.remove('closing');document.body.classList.add('ready');renderSystem();refreshWeather();renderTimer();pollMedia();if(currentTab==='shelf')refreshShelf();if(currentTab==='send')sendView.shown();lyricFrame='';renderLyrics()});
- requestAnimationFrame(()=>requestAnimationFrame(()=>invoke('panel_ready').catch(()=>{})));
+ twoFrames().then(()=>invoke('panel_ready').catch(()=>{}));
 }
 let features=null,labs=null;
 async function init(){if(native){features=initFeatures({invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,icon,toast,showError,notch:$('notch'),sendTo:async path=>{await sendView.add([path]);tab('send')}});try{labs=initLabs({shareDragged:(end,names)=>sharedDropped(end,names),invoke:(...a)=>invoke(...a),listen:window.__TAURI__.event.listen,$,toast,showError});labs.entered(currentTab)}catch(e){console.error(e)}invoke('take_open_tab').then(n=>n&&tab(n)).catch(()=>{})}homeWidgets=initHomeWidgets({icon,toast:m=>toast(m),onChange:()=>{homeCards?.refresh();renderSystem()}});renderAlarms();renderTodo();homeCards=initHomeCards({invoke:(...a)=>invoke(...a),native,settings,icon,tab,read,persist,has:id=>homeWidgets.has(id),visible:()=>currentTab==='home'&&(PANEL||expanded)&&!document.hidden,showError});homeCards.refresh();pruneDone();syncCalendarNotices();renderWeek();renderTimer();if(timer.end)syncWindowsFocus();tab('home');if(native&&PANEL){await initPanel();return}if(native){const listen=window.__TAURI__.event.listen;

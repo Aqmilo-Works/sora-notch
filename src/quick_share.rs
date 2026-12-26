@@ -72,6 +72,14 @@ fn framed(v1: Pb) -> Vec<u8> { Pb::new().int(1, 1).msg(2, v1).0 }
 fn v1_of<'a>(frame: &'a [u8]) -> Option<(u64, Fields<'a>)> { let v1 = Fields::parse(frame)?.msg(2)?; Some((v1.int(1)?, v1)) }
 
 // ---------------------------------------------------------------- discovery
+/// What this computer announces: the service's instance name and its "n" text.
+fn announcement(endpoint: &str, name: &str, rng: &SystemRandom) -> (String, String) {
+    let b64 = |v: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v);
+    let mut id = vec![0x23u8];
+    id.extend_from_slice(endpoint.as_bytes());
+    id.extend_from_slice(&[0xFC, 0x9F, 0x5E, 0, 0]);
+    (b64(&id), b64(&endpoint_info(name, rng)))
+}
 /// `name` is what the device itself advertises (its Quick Share name); `host` is its network host name, a hint when it advertises none.
 pub struct Found { pub endpoint: String, pub name: String, pub host: Option<String>, pub addr: SocketAddr, pub kind: &'static str }
 fn b64(s: &str) -> Option<Vec<u8>> { base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s.trim_end_matches('=')).ok() }

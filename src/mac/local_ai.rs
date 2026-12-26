@@ -23,19 +23,18 @@ pub(super) fn free_bytes(dir: &Path) -> u64 {
 pub(super) fn set_priority(_child: &std::process::Child, _priority: u32) {}
 /// Stops or continues one of Sora's own workers (SIGSTOP / SIGCONT).
 pub(super) fn freeze(pid: u32, on: bool) { let _ = std::process::Command::new("kill").arg(if on { "-STOP" } else { "-CONT" }).arg(pid.to_string()).status(); }
-/// The engines on macOS come inside Sora (whisper-cli and llama-completion with Metal, built by the CI for this CPU),
-/// else Homebrew's builds: whisper-cli from whisper-cpp, llama-completion (or llama-cli) from llama.cpp. The models are
-/// downloaded by Sora as on Windows.
+/// The engines on macOS come inside Sora (speech and llama-completion with Metal, built by the CI for this CPU); a build
+/// made by hand may use Homebrew's llama.cpp. The models are downloaded by Sora as on Windows.
 /// Voice separation is sherpa-onnx's macOS release, downloaded and checked like on Windows.
 pub(super) fn engine_exe(_app: &AppHandle, id: &str) -> Option<PathBuf> {
     if id == "speaker-engine" { return find_file(&engine_dir(_app, id).ok()?, "sherpa-onnx-offline-speaker-diarization", 3); }
-    let names: &[&str] = match id { "whisper-engine" => &["whisper-cli"], "llama-engine" => &["llama-completion", "llama-cli"], _ => &[] };
+    let names: &[&str] = match id { "speech-engine" => &["speech"], "llama-engine" => &["llama-completion", "llama-cli"], _ => &[] };
     names.iter().find_map(|n| crate::whatsapp::module(n)).or_else(|| names.iter().find_map(|n| crate::platform::find_cli(n)))
 }
 /// What to do instead of a download for an engine on macOS.
 pub(super) fn engine_hint(id: &str) -> Option<String> {
     Some(match id {
-        "whisper-engine" => "On a Mac the transcript engine comes from Homebrew: run  brew install whisper-cpp  in Terminal, then open this again.".into(),
+        "speech-engine" => "This Sora was built without the transcript engine. Get Sora from soranotch.com.".into(),
         "llama-engine" => "On a Mac the summary engine comes from Homebrew: run  brew install llama.cpp  in Terminal, then open this again.".into(),
         _ => return None,
     })

@@ -92,10 +92,7 @@ pub(crate) fn script_text(source: &Path) -> AppResult<String> {
             documents::docx_text(source, temp.path(), &|_, _| {})?;
             fs::read_to_string(temp.path()).map_err(err)
         }
-        #[cfg(win)]
         Some("pdf") => documents::pdf_text(source),
-        #[cfg(not(win))]
-        Some("pdf") => Err("PDF import is not available on this system yet.".into()),
         _ => Err("Use a Word (.docx) or PDF file.".into()),
     }
 }
@@ -174,7 +171,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg_attr(not(win), ignore = "needs the bundled engines, which are Windows programs for now")]
+    #[cfg_attr(not(has_ffmpeg), ignore = "needs the FFmpeg tools/mac-ci/engines.sh builds")]
     fn bundled_ffmpeg_reports_processed_media_time() {
         let dir=tempfile::tempdir().unwrap();
         let rate=44100u32;let data_len=rate*2*5;
@@ -197,13 +194,12 @@ mod tests {
         assert!(groups(Path::new("a.mp4"))[0].formats.contains(&"mov") && !groups(Path::new("a.mov"))[0].formats.contains(&"mov"));
         let video = groups(Path::new("clip.MOV"));
         assert_eq!(video[1].label, "Extract audio");
-        // macOS has no MP3 encoder built in: its audio comes out as M4A.
-        assert!(video[1].formats.contains(if cfg!(win) { &"mp3" } else { &"m4a" }));
+        // A Mac build without FFmpeg has no MP3 encoder: its audio comes out as M4A.
+        assert!(video[1].formats.contains(if cfg!(has_ffmpeg) { &"mp3" } else { &"m4a" }));
         assert!(groups(Path::new("notes.txt")).is_empty());
     }
 
     #[test]
-    #[cfg_attr(not(win), ignore = "needs the bundled engines, which are Windows programs for now")]
     fn converted_copy_preserves_existing_files_and_failed_jobs_leave_no_output() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("cover.v2.png");
@@ -221,6 +217,9 @@ mod tests {
         fs::write(&broken,b"not an image").unwrap();
         assert!(convert(cache.path(), &broken,"jpeg").is_err());
         assert!(convert(cache.path(), &broken,"../escape").is_err());
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(),4);
+        // Not Sora's: on some PCs a deleted file shows as ".SORA-….JPG.tmp" for a moment before it goes.
+        let mut left: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| !n.ends_with(".tmp")).collect();
+        left.sort();
+        assert_eq!(left, ["bad.png", "cover.v2 (2).jpg", "cover.v2.jpg", "cover.v2.png"]);
     }
 }

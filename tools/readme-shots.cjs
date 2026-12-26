@@ -12,7 +12,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const server = http.createServer((req, res) => {
   const u = req.url.split('?')[0], file = path.join(root, u === '/' ? 'index.html' : u.slice(1));
   if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
-  res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream'); res.end(fs.readFileSync(file));
+  res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream'); res.end(fs.readFileSync(file));
 });
 const STORE = process.env.STORE === '1', RAW = process.env.RAW === '1', SCALE = Number(process.env.SCALE || 2);
 const ALL = [
@@ -22,13 +22,13 @@ const ALL = [
   ['send', 'Send', 'Files to your phone over Wi-Fi, and back'],
   ['board', 'Board', 'Everything you copy, on a row of cards'],
   ['agents', 'AI Agent', 'Follow and approve your coding agents'],
-  ['history', 'Chat', 'WhatsApp, Telegram and Discord in the notch'],
+  ['history', 'Chat', 'WhatsApp and Discord in the notch'],
   ['meeting', 'Meeting', 'Record a call, read the transcript and summary'],
 ];
 const SHOTS = ALL.filter(s => !(STORE && (s[0] === 'meeting' || s[0] === 'history')));
 // The chat apps' own marks (src/marks.rs), for the Chat shot.
 const marksRs = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'marks.rs'), 'utf8');
-const MARKS = ['WhatsApp', 'Telegram', 'Discord'].map(n => { const m = marksRs.match(new RegExp(`Mark \{ name: "${n}",[^}]*?color: 0x([0-9a-f]+), fg: 0x([0-9a-f]+),[^}]*?path: "([^"]+)" \}`)); return m && { name: n, color: parseInt(m[1], 16), fg: parseInt(m[2], 16), path: m[3] }; }).filter(Boolean);
+const MARKS = ['WhatsApp', 'Discord'].map(n => { const m = marksRs.match(new RegExp(`Mark \{ name: "${n}",[^}]*?color: 0x([0-9a-f]+), fg: 0x([0-9a-f]+),[^}]*?path: "([^"]+)" \}`)); return m && { name: n, color: parseInt(m[1], 16), fg: parseInt(m[2], 16), path: m[3] }; }).filter(Boolean);
 (async () => {
   await new Promise(r => server.listen(18772, '127.0.0.1', r));
   const browser = await chromium.launch({ channel: 'msedge' });
@@ -83,7 +83,7 @@ const MARKS = ['WhatsApp', 'Telegram', 'Discord'].map(n => { const m = marksRs.m
       if (name === 'history_list') return { enabled: true, items: [
         { id: 1, cat: 'social', app: 'WhatsApp', title: 'Nadia', detail: 'Are we still on for lunch at 12?', at: sec - 90, reply: 'wa:1@s.whatsapp.net' },
         { id: 2, cat: 'social', app: 'WhatsApp', title: 'Nadia', detail: 'I can book the table', at: sec - 60 },
-        { id: 3, cat: 'social', app: 'Telegram', title: 'Design team', detail: 'Sam: the new mockups are in the folder', at: sec - 900 },
+        { id: 3, cat: 'social', app: 'Discord', title: 'Design team', detail: 'Sam: the new mockups are in the folder', at: sec - 900 },
         { id: 4, cat: 'social', app: 'Discord', title: '#release', detail: 'Version 1.0 is out, thanks everyone!', at: sec - 3600 }] };
       return null;
     } } };

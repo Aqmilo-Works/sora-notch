@@ -69,5 +69,19 @@ mod tests {
     }
 }
 
-// shortcut: receiving is Windows only for now; macOS needs its own announcement (Bonjour) before it can be found.
-pub(super) fn advertise(_endpoint: &str, _name: &str, _port: u16, _rng: &SystemRandom) -> bool { false }
+/// Announces this Mac to phones' Quick Share through Bonjour. The registration lasts as long as the process.
+pub(super) fn advertise(endpoint: &str, name: &str, port: u16, rng: &SystemRandom) -> bool {
+    use std::ffi::{c_char, c_void, CString};
+    // dns_sd.h, part of every macOS (libSystem). Without a callback the system registers all the same.
+    extern "C" {
+        fn DNSServiceRegister(service: *mut *mut c_void, flags: u32, interface: u32, name: *const c_char, kind: *const c_char, domain: *const c_char, host: *const c_char,
+            port: u16, text_len: u16, text: *const c_void, callback: *const c_void, context: *mut c_void) -> i32;
+    }
+    let (id, info) = announcement(endpoint, name, rng);
+    let text = [&[info.len() as u8 + 2][..], b"n=", info.as_bytes()].concat();
+    let (Ok(id), Ok(kind)) = (CString::new(id), CString::new(SERVICE.trim_end_matches(".local."))) else { return false };
+    let mut service = std::ptr::null_mut();
+    use std::ptr::{null, null_mut};
+    // Every network, this Mac's own name and addresses; Bonjour follows a Wi-Fi change by itself.
+    unsafe { DNSServiceRegister(&mut service, 0, 0, id.as_ptr(), kind.as_ptr(), null(), null(), port.to_be(), text.len() as u16, text.as_ptr().cast(), null(), null_mut()) == 0 }
+}

@@ -52,25 +52,22 @@ pub(super) fn type_text(text: &str) {
     }
 }
 /// Ctrl+Alt+A jumps to the waiting permission or question (opens the Agents tab), Ctrl+Alt+T brings the session's window
-/// forward, as in Coucou: polled from the keyboard state like the notch's own shortcut (desktop.rs).
+/// forward, as in Coucou.
 pub fn start_hotkeys() {
     use std::sync::atomic::{AtomicBool, Ordering};
     static ON: AtomicBool = AtomicBool::new(false);
     if ON.swap(true, Ordering::SeqCst) { return; }
     std::thread::spawn(|| {
-        // kVK_ANSI_A and kVK_ANSI_T, with Control + Option held (kCGEventFlagMaskControl | kCGEventFlagMaskAlternate).
-        let mut held = [true, true];
+        // After the notch's own shortcut (1, 2) and the teleprompter's (10 to 17). Control and Option with kVK_ANSI_A and _T.
+        const KEYS: [(u32, u16); 2] = [(20, 0x00), (21, 0x11)];
+        let mut on = false;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(40));
-            let flags = crate::platform::modifier_flags();
-            let mods = flags & 0x40000 != 0 && flags & 0x80000 != 0 && flags & (0x20000 | 0x100000) == 0;
-            for (i, key) in [0x00u16, 0x11].into_iter().enumerate() {
-                let now = mods && crate::platform::key_down(key);
-                if now && !held[i] && crate::agents::running() {
-                    if i == 0 { crate::notch_ui::show_agents(); } else if let Some(id) = crate::agents::terminal_target() { let _ = crate::agents::agent_open_terminal(id); }
-                }
-                held[i] = now;
-            }
+            // Theirs only while the agents are on: other apps have these keys otherwise.
+            let want = crate::agents::running();
+            if want != on { on = want; for (id, key) in KEYS { if want { crate::hotkeys::register(id, 2 | 1, key); } else { crate::hotkeys::unregister(id); } } }
+            if on && crate::hotkeys::take(KEYS[0].0) > 0 { crate::notch_ui::show_agents(); }
+            if on && crate::hotkeys::take(KEYS[1].0) > 0 { if let Some(id) = crate::agents::terminal_target() { let _ = crate::agents::agent_open_terminal(id); } }
         }
     });
 }

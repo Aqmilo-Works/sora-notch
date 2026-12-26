@@ -1,18 +1,12 @@
 # Third-party notices
 
-## Coucou (AI agent approvals and questions)
+## Adapted code (MIT)
 
-The way Sora's AI tab asks you to allow a command or answer an agent's question follows Coucou's design: a relay process
-that keeps the pipe open for a `PermissionRequest` hook and prints the official `hookSpecificOutput` JSON, the short
-deadlines (the card must be on screen quickly, 108 s to decide, 110 s for the relay), validation of answers against the
-questions, the layout of the approval, question, finished and error cards, and the click guard after a card appears.
-The code in `src/agents.rs` and `ui/ai.js` is written for Sora, with ideas and behaviour taken from:
+- [Coucou](https://github.com/louis-cfm/coucou), Copyright (c) 2026 Louis Raillé: AI Agent tab (approvals, questions, agent plugins, plan usage).
+- [visi](https://github.com/joshkim456/visi), Copyright (c) 2026 joshkim456: how the mascot's eyes move.
 
-https://github.com/louis-cfm/coucou
-
+```text
 MIT License
-
-Copyright (c) 2026 Louis Raillé
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
@@ -26,57 +20,20 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
-Not taken from Coucou, and not used by Sora: the name "Coucou", the Mochi character and its animations, icons, sounds,
-images (they are under Coucou's separate assets licence). Sora's mascot, icons and look are its own.
+## Programs inside Sora for macOS
 
-## visi (how the mascot's eyes move)
+Sora for macOS carries these programs and starts them as separate processes. `tools/mac-ci/engines.sh` builds them,
+unchanged, from the sources and versions it names.
 
-The mascot's eyes move the way visi's do: the springs and their timing, the lower lid that cuts an eye, the order of eyes
-and head in a glance, the far eye narrowing as the head turns, the timing of the gestures and the spikes of an angry head.
-`src/win/mascot.rs` is written for Sora; the head, the eyes' shape, the scenes and where they are used are Sora's own.
-
-https://github.com/joshkim456/visi
-
-MIT License
-
-Copyright (c) 2026 joshkim456
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-## Local AI parts (downloaded only when you click Download in Settings > Labs; not bundled)
-
-- whisper.cpp (https://github.com/ggml-org/whisper.cpp, release b5454): MIT License, Copyright (c) 2023-2026 The ggml authors.
-- llama.cpp (https://github.com/ggml-org/llama.cpp, release b12318): MIT License, Copyright (c) 2023-2026 The ggml authors.
-- Whisper model weights (ggml-tiny/base/small from huggingface.co/ggerganov/whisper.cpp): MIT License, OpenAI.
-- Qwen2.5 0.5B and 1.5B Instruct, GGUF (huggingface.co/Qwen): Apache License 2.0, Alibaba Cloud.
-
-Each file is checked against a pinned SHA-256 (src/local_ai.rs) before use.
-
-## Agents tab
-
-The Agents tab and src/agents.rs are restored from Sora's own earlier code, which follows Coucou (MIT notice above).
-The agent event mapping, the per-agent permission replies and hook layouts (Codex, Copilot CLI, Muse Code, Cursor) and
-the OpenCode, Amp and Hermes plugins in src/agent_plugins.rs are ported from Coucou (MIT notice above).
-Plan usage (src/agent_usage.rs, from statusline.rs and codex_plan.rs), Antigravity command rules (src/agy_rules.rs, unchanged
-port of agy_rules.rs) and the agent extras in src/agent_extras.rs (new session, file drop, sounds, weekly recap,
-shortcuts) follow Coucou too (MIT notice above).
+- FFmpeg 9.0.2 (https://ffmpeg.org, source: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz), GPL version 3
+  (https://www.gnu.org/licenses/gpl-3.0.txt), with x264 (GPL v2 or later, https://www.videolan.org/developers/x264.html),
+  x265 (GPL v2 or later, https://bitbucket.org/multicoreware/x265_git), libvpx, libaom, Opus, Ogg and Vorbis (BSD licences;
+  libaom: Copyright (c) 2016 Alliance for Open Media) and LAME (LGPL v2, https://lame.sourceforge.io).
+- speech.cpp 0.11.2 (https://github.com/nyosegawa/speech.cpp), MIT License, Copyright (c) 2026 Sakasegawa, with ggml,
+  MIT License, Copyright (c) 2023-2026 The ggml authors.
+- llama.cpp (https://github.com/ggml-org), MIT License, Copyright (c) 2023-2026 The ggml authors.
 
 # Chat helper
 

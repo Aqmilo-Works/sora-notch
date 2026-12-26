@@ -538,7 +538,7 @@ fn on_event(app: &tauri::AppHandle, kind: &str, data: &Value) {
 /// At startup: listens only if the person turned it on.
 pub fn start(app: &tauri::AppHandle) {
     let (Ok(dir), Ok(downloads)) = (app.path().app_data_dir(), app.path().download_dir()) else { return };
-    let name = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().filter(|h| !h.is_empty()).unwrap_or_else(|| if cfg!(win) { "PC".into() } else { "Mac".into() });
+    let name = crate::platform::computer_name();
     let handle = app.clone();
     let node = Node::new(dir, downloads, name, Box::new(move |kind, data| {
         on_event(&handle, kind, &data);

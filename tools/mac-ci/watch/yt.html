@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>Kucing lucu sekali - YouTube</title>
+<body style="margin:0;background:#111"><video id="v" src="video.mp4" autoplay loop playsinline style="width:100vw;height:100vh"></video>
+<script>
+const v = document.getElementById('v');
+if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: 'Kucing lucu sekali', artist: 'Kanal Hewan' });
+for (const e of ['click', 'keydown']) addEventListener(e, () => v.play());
+</script>

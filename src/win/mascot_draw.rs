@@ -1,6 +1,10 @@
 //! Draws the mascot (mascot.rs) and what stands beside it with Direct2D and DirectWrite. All in notch px: the closed
 //! notch is 292 x 64, `base` puts x 0 on its middle and y 0 on its top.
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
+// A Mac draws with the same names (mac/win32).
+#[cfg(not(win))]
+use crate::win32 as windows;
+#[cfg_attr(not(win), allow(unused_imports))]
 use windows::{core::{w, Interface, PCWSTR}, Foundation::Numerics::Matrix3x2, Win32::Graphics::{Direct2D::{Common::*, *}, DirectWrite::*, Dxgi::Common::*}};
 use super::{mascot::{bars, ring, weather_icon, Kind, Mascot, Paint, Rgb, Shape, Side, AMBER, WHITE}, senses::{Cover, World}};
 use crate::draw::{mul, pt, rect, scale, translate, wide};
@@ -161,7 +165,7 @@ impl Pen {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, win))]
 mod tests {
     use super::*;
     use super::super::{mascot::Look, senses::{Game, Media, Sky}};

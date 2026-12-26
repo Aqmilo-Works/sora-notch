@@ -7,7 +7,8 @@ const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className
 const button=(cls,text,click)=>{const b=el('button',cls,text);b.type='button';b.onclick=click;return b};
 const face=()=>{const f=el('div','pc-face');f.append(el('i'),el('i'));return f};
 const initials=name=>{const w=name.split(/[\s_-]+/).filter(Boolean);return(w.length>1?w[0][0]+w[1][0]:(w[0]||'?').slice(0,2)).toUpperCase()};
-const METHODS=[['localsend','LocalSend'],['quickshare','Quick Share'],['browser','QR Code'],['contact','Contact']];
+import {MACHINE} from './logic.js';
+const METHODS=[...(MACHINE==='Mac'?[['airdrop','AirDrop']]:[]),['localsend','LocalSend'],['quickshare','Quick Share'],['browser','QR Code'],['contact','Contact']];
 // How tall the notch is for each screen (notch px). Off and empty match the sheet of the other ways (send.js).
 const HEIGHT={off:294,empty:294,few:294,list:382,share:433,enter:340,pair:332,flight:350};
 const ARC='<svg class="pc-ring" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="40"/><circle class="pc-ring-lit" cx="42" cy="42" r="40" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>';

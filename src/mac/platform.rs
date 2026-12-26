@@ -1,20 +1,19 @@
-//! The macOS backend of `platform`, same functions as win/platform.rs.
-//! The notch is the web notch (index.html) in a borderless, transparent window that sits just below the menu bar, which on a
-//! MacBook with a camera notch is exactly as tall as the camera housing, so nothing of Sora is ever drawn behind the camera.
+//! The macOS backend of `platform`, same functions as win/platform.rs. The notch's own window is in shell.rs.
 use crate::{err, AppResult, Media};
 use std::{ffi::c_void, sync::{atomic::{AtomicBool, Ordering}, Mutex}, time::Duration};
 use base64::Engine;
 use tauri::Manager;
 
-// ---------------------------------------------------------------- CoreGraphics (mouse and keyboard state, no permission needed)
+#[path = "now_playing.rs"]
+mod now_playing;
+
+// ---------------------------------------------------------------- CoreGraphics (mouse state, no permission needed)
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct CGPoint { x: f64, y: f64 }
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
-    fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
-    fn CGEventSourceFlagsState(state: i32) -> u64;
     fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
     fn CGEventCreate(source: *const c_void) -> *mut c_void;
     fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
@@ -51,9 +50,6 @@ pub(crate) fn cursor_points() -> Option<(f64, f64)> {
 }
 /// The scale of the notch's display, kept by place_window (Retina is 2).
 static SCALE: Mutex<Option<f64>> = Mutex::new(None);
-/// Whether `key` (a macOS virtual key code) is held, and the modifier flags held now (kCGEventFlagMask*).
-pub(crate) fn key_down(key: u16) -> bool { unsafe { CGEventSourceKeyState(SESSION, key) } }
-pub(crate) fn modifier_flags() -> u64 { unsafe { CGEventSourceFlagsState(SESSION) } }
 /// Seconds since the last keyboard or mouse input (kCGAnyInputEventType).
 pub(crate) fn idle_seconds() -> f64 { unsafe { CGEventSourceSecondsSinceLastEventType(SESSION, u32::MAX) } }
 
@@ -93,7 +89,7 @@ pub(crate) fn machine() -> Option<serde_json::Value> {
         Some((name, chip, model))
     }).clone()?;
     let silicon = chip.starts_with("Apple");
-    Some(serde_json::json!({ "name": name, "chip": chip, "model": model, "silicon": silicon, "notch": crate::notch_ui::camera_notch() }))
+    Some(serde_json::json!({ "name": name, "chip": chip, "model": model, "silicon": silicon, "notch": crate::shell::camera_notch() }))
 }
 /// Name, chip (Apple silicon) or CPU (Intel) and model id from `system_profiler -json SPHardwareDataType` (pure; tested).
 fn hardware(json: &str) -> Option<(String, String, String)> {
@@ -104,13 +100,6 @@ fn hardware(json: &str) -> Option<(String, String, String)> {
     if name.is_empty() { return None; }
     let chip = Some(text("chip_type")).filter(|c| !c.is_empty()).unwrap_or_else(|| text("cpu_type"));
     Some((name, chip, text("machine_model")))
-}
-/// How many left clicks the system has seen: a click shows as a change, however short it was.
-pub(crate) fn left_clicks() -> u32 {
-    #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" { fn CGEventSourceCounterForEventType(state: i32, event: u32) -> u32; }
-    // kCGEventSourceStateCombinedSessionState, kCGEventLeftMouseDown.
-    unsafe { CGEventSourceCounterForEventType(0, 1) }
 }
 /// Brings a shown window in front even while another app is active: show() alone leaves it behind there, since macOS
 /// no longer lets an app take the focus by itself.
@@ -165,9 +154,10 @@ pub(crate) fn open_path(target: &str) -> AppResult<()> {
     if ok { Ok(()) } else { Err("macOS could not open this file".into()) }
 }
 
-// ---------------------------------------------------------------- Now playing (Spotify and Music, through AppleScript)
-// macOS 15.4 closed MediaRemote to other apps, so the two players are asked directly. Neither is ever started by this:
-// "is running" is checked first. The first ask shows macOS's Automation prompt (Info.plist NSAppleEventsUsageDescription).
+// ---------------------------------------------------------------- Now playing
+// Any app, through now_playing.rs. Spotify and Music are asked directly as well (AppleScript): they tell more (the cover's
+// address), and they answer where macOS does not say what plays. Neither is ever started by this: "is running" is checked
+// first. The first ask shows macOS's Automation prompt (Info.plist NSAppleEventsUsageDescription).
 const NOW: &str = r#"
 on pick(p)
     if p is "spotify" then
@@ -213,8 +203,38 @@ fn parse_now(line: &str) -> Option<(String, bool, String, String, String, f64, f
     Some((f[0].into(), f[1] == "playing", f[2].into(), f[3].into(), f[4].into(), number(f[5]), number(f[6]), f[7].trim().into()))
 }
 fn bundle(app: &str) -> &'static str { if app == "spotify" { "com.spotify.client" } else { "com.apple.Music" } }
+const PLAYERS: [&str; 2] = ["com.spotify.client", "com.apple.Music"];
+/// Spotify's or Music's own answer; None at once when neither is open.
+fn ask_players() -> Option<(String, bool, String, String, String, f64, f64, String)> {
+    let open = objc2::rc::autoreleasepool(|_| PLAYERS.iter().any(|b| !objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&objc2_foundation::NSString::from_str(b)).is_empty()));
+    if open { osascript(NOW).as_deref().and_then(parse_now) } else { None }
+}
+/// What another app than those two plays, or has paused.
+fn elsewhere() -> Option<Media> {
+    let (n, artwork) = now_playing::now().filter(|(n, _)| !n.title.is_empty() && !PLAYERS.contains(&n.app.as_str()))?;
+    Some(Media { title: n.title, artist: n.artist, album: n.album, source: n.app, playing: n.playing, position: n.position.max(0.0), duration: n.duration, playback_rate: if n.rate > 0.0 { n.rate } else { 1.0 }, artwork, can_seek: n.duration > 0.0, can_play: true, can_next: true, can_previous: true })
+}
+/// Every player now playing: [source, title, artist, album]. The mascot's senses ask this all the time, so the players
+/// themselves are only asked where macOS does not say.
+pub(crate) fn media_playing() -> AppResult<Vec<[String; 4]>> {
+    Ok(match now_playing::now() {
+        Some((n, _)) => if n.playing && !n.title.is_empty() { vec![[now_playing::family(&n.app), n.title, n.artist, n.album]] } else { vec![] },
+        None => ask_players().filter(|p| p.1).map(|p| [now_playing::family(bundle(&p.0)), p.2, p.3, p.4]).into_iter().collect(),
+    })
+}
+/// The app of process `pid`, by the name media_kind.rs knows it by.
+pub(crate) fn family_of(pid: u32) -> Option<String> {
+    objc2::rc::autoreleasepool(|_| objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32)?.bundleIdentifier().map(|b| now_playing::family(&b.to_string())))
+}
 pub(crate) fn media_read(with_art: bool) -> AppResult<Option<Media>> {
-    let Some((app, playing, title, artist, album, position, duration, art_url)) = osascript(NOW).as_deref().and_then(parse_now) else { return Ok(None) };
+    let other = elsewhere();
+    if other.as_ref().is_some_and(|m| m.playing) { return Ok(other); }
+    let player = read_player(with_art);
+    // Paused in both: the player, unless it has nothing.
+    Ok(player.or(other))
+}
+fn read_player(with_art: bool) -> Option<Media> {
+    let (app, playing, title, artist, album, position, duration, art_url) = ask_players()?;
     // The cover is fetched (and base64-encoded) once per track, as on Windows.
     static ART: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
     let key = format!("{title}|{artist}|{album}|{app}");
@@ -228,28 +248,32 @@ pub(crate) fn media_read(with_art: bool) -> AppResult<Option<Media>> {
         if let (Some(a), Ok(mut slot)) = (&fetched, ART.lock()) { *slot = (key, a.clone()); }
         fetched
     };
-    Ok(Some(Media { title, artist, album, source: bundle(&app).into(), playing, position: position.clamp(0.0, duration.max(0.0)), duration, playback_rate: 1.0, artwork, can_seek: true, can_play: true, can_next: true, can_previous: true }))
+    Some(Media { title, artist, album, source: bundle(&app).into(), playing, position: position.clamp(0.0, duration.max(0.0)), duration, playback_rate: 1.0, artwork, can_seek: true, can_play: true, can_next: true, can_previous: true })
 }
 /// Drives the player that is showing: "toggle", "next", "previous" or "seek" (position in seconds).
 pub(crate) fn media_command(action: &str, position: Option<f64>) -> AppResult<()> {
-    let Some((app, ..)) = osascript(NOW).as_deref().and_then(parse_now) else { return Err("Nothing is playing.".into()) };
+    let p = position.unwrap_or(0.0);
+    if action == "seek" && (!p.is_finite() || p < 0.0) { return Err("Invalid position".into()); }
+    let (other, player) = (elsewhere(), ask_players());
+    // The one that is showing (media_read).
+    if other.as_ref().is_some_and(|m| m.playing || player.is_none()) {
+        return if now_playing::command(action, p) { Ok(()) } else { Err("This player does not support that control".into()) };
+    }
+    let Some((app, ..)) = player else { return Err("Nothing is playing.".into()) };
     let verb = match action {
         "toggle" => "playpause".to_string(),
         "next" => "next track".to_string(),
         "previous" => "previous track".to_string(),
-        "seek" => {
-            let p = position.unwrap_or(0.0);
-            if !p.is_finite() || p < 0.0 { return Err("Invalid position".into()); }
-            format!("set player position to {p:.2}")
-        }
+        "seek" => format!("set player position to {p:.2}"),
         _ => return Err("Unknown control".into()),
     };
     let name = if app == "spotify" { "Spotify" } else { "Music" };
     osascript(&format!("tell application \"{name}\" to {verb}")).map(|_| ()).ok_or_else(|| "This player does not support that control".into())
 }
 pub(crate) fn media_source_icon(source: String) -> AppResult<String> {
-    let app = match source.as_str() { "com.spotify.client" => "/Applications/Spotify.app", "com.apple.Music" => "/System/Applications/Music.app", _ => return Err("Media source changed".into()) };
-    shell_image(app.into(), true)
+    if !PLAYERS.contains(&source.as_str()) && !now_playing::now().is_some_and(|(n, _)| n.app == source) { return Err("Media source changed".into()); }
+    let app = objc2_app_kit::NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&objc2_foundation::NSString::from_str(&source)).and_then(|u| u.path()).ok_or("Icon unavailable")?;
+    shell_image(app.to_string(), true)
 }
 
 // ---------------------------------------------------------------- pictures
@@ -288,8 +312,8 @@ pub(crate) const CHAT_HELPER_UPDATES: bool = false;
 pub(crate) const TRAY_VISIBLE: bool = true;
 /// The face's eyes as a template image, which the menu bar tints for light, dark and selected.
 pub(crate) fn tray_icon() -> &'static [u8] { include_bytes!("../../icons/tray-mac.png") }
-/// The Beta features (Meeting, the chat apps) are not offered on macOS (they did not work well there).
-pub(crate) const BETA: bool = false;
+/// The Beta features (Meeting, the chat apps) are offered in Settings, each off until switched on, as on Windows.
+pub(crate) const BETA: bool = true;
 /// Sora.app replaces itself from the signed Sora-macos-<cpu>.zip of a GitHub release (update.rs; build-macos.sh --release).
 pub(crate) const SELF_UPDATES: bool = true;
 
@@ -315,6 +339,22 @@ pub(crate) fn find_cli(name: &str) -> Option<std::path::PathBuf> {
     if let Some(h) = home { for d in [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".claude/local"] { dirs.push(h.join(d)); } }
     dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
+/// What this computer is called in texts, and its own name on phones and other devices (System Settings > General > About).
+pub(crate) const MACHINE: &str = "Mac";
+pub(crate) fn computer_name() -> String {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output().ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| MACHINE.into())).clone()
+}
+/// Marks a received file as from outside, as a browser does, so macOS checks it before it is opened. Best effort: a disk
+/// without extended attributes cannot hold the mark.
+pub(crate) fn mark_from_outside(path: &std::path::Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(file) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let mark = format!("0081;{now:08x};Sora;");
+    unsafe { libc::setxattr(file.as_ptr(), c"com.apple.quarantine".as_ptr(), mark.as_ptr().cast(), mark.len(), 0, 0); }
+}
 /// Child processes never open a console window on macOS.
 pub(crate) fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command { cmd }
 
@@ -322,6 +362,14 @@ pub(crate) fn no_window(cmd: &mut std::process::Command) -> &mut std::process::C
 #[cfg(test)]
 mod tests {
     use super::hardware;
+    #[test]
+    fn a_received_file_is_marked_and_this_mac_has_a_name() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        super::mark_from_outside(file.path());
+        let seen = std::process::Command::new("xattr").args(["-p", "com.apple.quarantine"]).arg(file.path()).output().unwrap();
+        assert!(String::from_utf8_lossy(&seen.stdout).starts_with("0081;"), "{seen:?}");
+        assert!(!super::computer_name().is_empty());
+    }
     #[test]
     fn this_mac_from_system_profiler() {
         let m1 = r#"{"SPHardwareDataType":[{"chip_type":"Apple M1","machine_model":"MacBookAir10,1","machine_name":"MacBook Air"}]}"#;

@@ -1,4 +1,6 @@
-//! The notch, drawn natively (Win32 layered window + Direct2D), so no WebView runs while the notch is closed:
+//! The notch, drawn natively (Win32 layered window + Direct2D), so no WebView runs while the notch is closed. A Mac runs
+//! this same file: there the Win32 names below come from mac/win32 (its own small Direct2D, message queue and timers) and
+//! the window, displays and pointer from mac/shell.rs; what only Windows has is marked cfg(win).
 //! the notch shape with its inverted top corners, one spring that morphs the mini notch into the panel and back
 //! (width, height and corners move together), the edge-handle capsule it shrinks into while Sora is hidden, sliding in
 //! and out of view. The mascot in it: mascot.rs (how it moves), mood.rs (how it feels), senses.rs (what it notices) and
@@ -9,13 +11,22 @@ use std::{cell::{Cell, RefCell}, path::PathBuf, sync::{atomic::{AtomicBool, Atom
 pub use crate::marks::{app_info, marks, MarkView};
 use crate::marks::{mark_index, MARKS};
 use tauri::{Emitter, Manager};
+#[cfg(win)]
 use windows::{core::w, Foundation::Numerics::Matrix3x2,
     Win32::{Foundation::*, Graphics::{Direct2D::{Common::*, *}, DirectWrite::*, Dwm::DwmFlush, Dxgi::Common::*, Gdi::*},
     Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT},
     System::{Com::*, LibraryLoader::GetModuleHandleW},
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}};
+#[cfg(win)]
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, TrySuspendCompletedHandler};
+#[cfg(win)]
 use wvcore::Interface;
+#[cfg(not(win))]
+use crate::{shell, win32 as windows};
+// (Its drawing calls are not unsafe; on Windows they are.)
+#[cfg(not(win))]
+#[allow(unused_imports)]
+use windows::{core::w, Foundation::Numerics::Matrix3x2, Win32::{Foundation::*, Graphics::{Direct2D::*, DirectWrite::*, Dwm::DwmFlush}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}};
 mod mascot;
 mod mascot_draw;
 mod mood;
@@ -151,6 +162,7 @@ struct Notice { kind: usize, label: String, title: String, detail: String, targe
 /// Notices waiting to be taken up by the notch (more than one can arrive between two of its messages).
 static NOTICE_IN: Mutex<Vec<Notice>> = Mutex::new(Vec::new());
 /// The region last given to the panel page (see clip_page).
+#[cfg(win)]
 static CLIP: Mutex<Option<[i32; 5]>> = Mutex::new(None);
 /// Shows a reminder in the notch. The receiver hears when it has gone; it is dropped at once (disconnected) when the
 /// notch cannot show it (web notch, or hidden away), and the caller then uses the separate reminder window.
@@ -191,6 +203,10 @@ pub fn panel_open() -> bool { OPEN.load(Ordering::SeqCst) }
 pub fn game_quiet(on: bool) { if GAME.swap(on, Ordering::SeqCst) != on { post(WM_GAME, 0) } }
 const EAR: f32 = 12.0;
 const BLACK: u32 = 0x050506;
+/// The notch's black where it joins a camera housing, which is no lit pixel at all (the page on it is see-through).
+const HOUSING_BLACK: u32 = 0;
+/// The least bottom corner of a notch around a camera housing (notch px): about the housing's own.
+const HOUSING_CORNER: f32 = 10.0;
 /// Sora's one accent colour (with black and white).
 /// Which part of the screen's top edge the notch hangs from.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -207,6 +223,7 @@ fn anchor(align: Align, n: f32) -> f32 {
     match align { Align::Left => side, Align::Center => MID, Align::Right => CW - side }
 }
 /// Centre of a notch `w` wide: its left (or right) edge stays put as it grows, until the panel fills the canvas.
+#[cfg(win)]
 unsafe extern "system" fn collect_child(h: HWND, l: LPARAM) -> BOOL { (*(l.0 as *mut Vec<HWND>)).push(h); BOOL(1) }
 static SLEEP_PENDING: AtomicBool = AtomicBool::new(false);
 /// The resting floating capsule on screen (x, y, w, h physical px), so a reminder can grow out of it.
@@ -233,6 +250,7 @@ fn layout(m: RECT, dpi: f32, align: Align, scales: [f32; 3]) -> ([f32; 3], (i32,
     ([fit, notch, card], (x.clamp(m.left, (m.right - size.0).max(m.left)), m.top), size)
 }
 /// Monitors as (id, label, bounds). The id is the device name; the primary one is also known as "primary".
+#[cfg(win)]
 pub fn monitors() -> Vec<(String, String, bool)> {
     unsafe extern "system" fn each(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         let list = &mut *(data.0 as *mut Vec<(String, String, bool)>);
@@ -253,6 +271,7 @@ pub fn monitors() -> Vec<(String, String, bool)> {
     list
 }
 /// The chosen monitor's bounds and DPI, or the primary monitor's when it is "primary" or has been unplugged.
+#[cfg(win)]
 unsafe fn monitor_of(id: &str) -> (RECT, f32) {
     let mut found = HMONITOR::default();
     if id != "primary" {
@@ -273,6 +292,28 @@ unsafe fn monitor_of(id: &str) -> (RECT, f32) {
     let (mut dx, mut dy) = (96u32, 96u32);
     let _ = GetDpiForMonitor(found, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
     (info.rcMonitor, dx as f32 / 96.0)
+}
+/// A MacBook's camera housing on that display (left, right and bottom, px): the notch's contents start below it.
+#[cfg(win)]
+fn camera_of(_: &str) -> Option<(i32, i32, i32)> { None }
+#[cfg(not(win))]
+pub use shell::monitors;
+#[cfg(not(win))]
+use shell::{camera_of, monitor_of};
+/// What a camera housing does to the notch (notch px): how far down the contents start (`drop`; the notch's black still
+/// reaches the screen's top), and how wide the notch is at least, so it always wraps the housing. Only where the canvas is
+/// under it. And whether the closed notch is under it too (`closed`: the widest it gets with a reminder, in px from the
+/// canvas' left): one at the side stands beside the housing as on any screen, and only its open panel goes lower.
+fn under_camera(camera: Option<(i32, i32, i32)>, top: i32, x: (i32, i32), closed: (f32, f32), align: Align, k: f32) -> (f32, f32, bool) {
+    let Some((l, r, bottom)) = camera.filter(|c| c.0 < x.1 && c.1 > x.0) else { return (0.0, 0.0, false) };
+    let under = ((l - x.0) as f32) < closed.1 * k && (r - x.0) as f32 > closed.0 * k;
+    ((bottom - top) as f32 / k, if align == Align::Center { (r - l) as f32 / k + 8.0 } else { 0.0 }, under)
+}
+/// The closed notch's left and right edge with its widest reminder (canvas px).
+fn closed_span(align: Align, notch: f32, card: f32) -> (f32, f32) {
+    let w = (COMPACT.0 * notch).max((NOTICE.0 + 104.0) * card);
+    let c = anchor(align, notch).clamp(EAR + w / 2.0, (CW - EAR - w / 2.0).max(EAR + w / 2.0));
+    (c - w / 2.0 - EAR, c + w / 2.0 + EAR)
 }
 
 const WM_PEEK: u32 = WM_APP + 11;
@@ -410,8 +451,12 @@ static DIALOGS: AtomicU32 = AtomicU32::new(0);
 pub fn dialog(open: bool) {
     let before = if open { DIALOGS.fetch_add(1, Ordering::SeqCst) } else { DIALOGS.fetch_sub(1, Ordering::SeqCst) };
     if before != if open { 0 } else { 1 } { return; }
+    #[cfg(win)]
     if let Some(h) = hwnd() { unsafe { let _ = SetWindowPos(h, if open { HWND_NOTOPMOST } else { HWND_TOPMOST }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
+    #[cfg(win)]
     if let Some(page) = APP.get().and_then(|a| a.get_webview_window("panel")) { let _ = page.set_always_on_top(!open); }
+    #[cfg(not(win))]
+    shell::dialog(open, APP.get().and_then(|a| a.get_webview_window("panel")));
 }
 #[tauri::command]
 pub fn panel_view(name: String) { if let Ok(mut t) = CURRENT_TAB.lock() { *t = name.clone(); } post(WM_TAB, match name.as_str() { "music" => 1, "shelf" => 2, "send" => 3, "history" | "meeting-detail" => 4, "prompter" => 6, "agents-question" | "board-preview" | "send-sheet" => 5, n if n.ends_with("-editor") => 4, _ => 0 }) }
@@ -439,6 +484,7 @@ pub fn start(app: &tauri::AppHandle) {
 }
 
 /// Titles of the visible browser windows, to tell a streaming page from other videos.
+#[cfg(win)]
 fn browser_titles() -> Vec<String> {
     unsafe extern "system" fn each(h: HWND, p: LPARAM) -> BOOL {
         let mut buf = [0u16; 512];
@@ -456,6 +502,7 @@ fn browser_titles() -> Vec<String> {
 
 /// Gives the sleeping page's memory back to Windows: empties the working set of Sora's own WebView2 processes
 /// (the browser process started by sora.exe and everything it started). Pages come back from the page file on the next open.
+#[cfg(win)]
 fn trim_webview() {
     use windows::Win32::System::{Diagnostics::ToolHelp::*, ProcessStatus::K32EmptyWorkingSet, Threading::*};
     unsafe {
@@ -473,6 +520,15 @@ fn trim_webview() {
         }
     }
 }
+
+/// On a Mac the titles come with the Screen Recording permission; without it senses.rs goes by what keeps the display on.
+#[cfg(not(win))]
+fn browser_titles() -> Vec<String> {
+    crate::meeting::window_titles().into_iter().filter(|(pid, _)| crate::platform::family_of(*pid).is_some_and(|f| crate::media_kind::shows_video(&f))).flat_map(|(_, titles)| titles).collect()
+}
+/// macOS looks after a hidden page's memory itself.
+#[cfg(not(win))]
+fn trim_webview() {}
 
 // ---------------------------------------------------------------- the chime (the web page's three soft notes, C5 E5 G5)
 fn chime_wav() -> &'static [u8] {
@@ -499,6 +555,9 @@ fn chime_wav() -> &'static [u8] {
         wav
     })
 }
+#[cfg(not(win))]
+fn chime() { windows::play_wav(chime_wav()); }
+#[cfg(win)]
 fn chime() { unsafe { let _ = PlaySoundW(windows::core::PCWSTR(chime_wav().as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT); } }
 
 fn smooth(v: f32) -> f32 { let v = v.clamp(0.0, 1.0); v * v * (3.0 - 2.0 * v) }
@@ -518,7 +577,9 @@ struct Ui {
     hwnd: HWND, app: tauri::AppHandle, d2d: ID2D1Factory, rt: ID2D1DCRenderTarget, stroke: ID2D1StrokeStyle,
     /// `fit`: the canvas' scale, which is the panel's. The mini notch (with its bump, capsule and face) is drawn `notch`
     /// times that, a notice `card` times; both are 1 when the three sizes in Settings are the same.
-    mem: HDC, dib: HBITMAP, old: HGDIOBJ, origin: (i32, i32), dpi: f32, fit: f32, notch: f32, card: f32, size: (i32, i32), align: Align,
+    #[cfg(win)] mem: HDC, #[cfg(win)] dib: HBITMAP, #[cfg(win)] old: HGDIOBJ, origin: (i32, i32), dpi: f32, fit: f32, notch: f32, card: f32, size: (i32, i32), align: Align,
+    /// Under a MacBook's camera housing (under_camera): how far down everything starts, and the least width; 0 elsewhere.
+    drop: f32, camera: f32, wraps: bool,
     /// The Panel slider is held: the closed notch shows the panel's outline (1), to see the size.
     outline: Spring,
     /// Panel opening (0 mini notch, 1 panel), being in view (0 above the screen, 1 shown), shrunk into the edge capsule (1).
@@ -547,20 +608,31 @@ struct Ui {
 thread_local! { static UI: RefCell<Option<Ui>> = RefCell::new(None); }
 fn with_ui<R>(f: impl FnOnce(&mut Ui) -> R) -> Option<R> { UI.with(|u| u.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f))) }
 
-unsafe fn run_window() {
+#[cfg(win)]
+unsafe fn create_window() -> Option<HWND> {
     let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    let Some(app) = APP.get().cloned() else { return };
     let instance = GetModuleHandleW(None).unwrap_or_default();
     let class = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: w!("SoraNotch"), hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
     RegisterClassW(&class);
-    let Ok(hwnd) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, w!("SoraNotch"), w!("Sora"), WS_POPUP, 0, 0, 10, 10, None, None, instance, None) else { return };
-    let Ok(ui) = Ui::new(hwnd, app) else { let _ = DestroyWindow(hwnd); return };
+    CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, w!("SoraNotch"), w!("Sora"), WS_POPUP, 0, 0, 10, 10, None, None, instance, None).ok()
+}
+#[cfg(not(win))]
+unsafe fn create_window() -> Option<HWND> { windows::listen(wndproc); shell::create().then_some(shell::HANDLE) }
+unsafe fn run_window() {
+    let Some(app) = APP.get().cloned() else { return };
+    let Some(hwnd) = create_window() else { return };
+    let Ok(ui) = Ui::new(hwnd, app) else {
+        #[cfg(win)]
+        let _ = DestroyWindow(hwnd);
+        return
+    };
     UI.with(|u| *u.borrow_mut() = Some(ui));
     HWND_RAW.store(hwnd.0 as isize, Ordering::SeqCst);
     // The panel page is built and put to sleep shortly after start, so the first open is not a WebView2 cold start.
     let _ = SetTimer(hwnd, T_WARM, WARM_AFTER, None);
     // Lives as long as this thread (the notch's lifetime); Sora's own windows are left out.
-    windows::Win32::UI::Accessibility::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    #[cfg(win)]
+    let _ = windows::Win32::UI::Accessibility::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     with_ui(|ui| {
         ui.place();
         if crate::desktop::edge_enabled(&ui.app) { ui.shown = Spring::new(1.0); ui.edge = Spring::new(1.0); }
@@ -579,8 +651,15 @@ unsafe fn run_window() {
         }
     }
 }
+#[cfg(win)]
 unsafe extern "system" fn on_foreground(_: windows::Win32::UI::Accessibility::HWINEVENTHOOK, _: u32, fg: HWND, _: i32, _: i32, _: u32, _: u32) { post(WM_FOREGROUND, fg.0 as usize) }
+/// Another app came to the front (its process id stands for its window: a Mac switches between apps).
+#[cfg(not(win))]
+pub fn came_front(pid: i32) { post(WM_FOREGROUND, pid as usize) }
+#[cfg(not(win))]
+unsafe fn same_place(a: HWND, b: HWND) -> bool { !b.0.is_null() && a == b }
 /// The same top-level window, or both the desktop (it shows as Progman or WorkerW).
+#[cfg(win)]
 unsafe fn same_place(a: HWND, b: HWND) -> bool {
     if b.0.is_null() { return false; }
     let (a, b) = (GetAncestor(a, GA_ROOT), GetAncestor(b, GA_ROOT));
@@ -687,7 +766,8 @@ impl Ui {
         let chosen = crate::desktop::preferences(&app).mascot;
         Ok(Self {
             notice: None, nspring: Spring::new(0.0), rspring: Spring::new(1.0), dw, fonts, family, notice_icons, app_logos, glyphs, notice_picture: None, queue: Vec::new(), before: 0, water_hot: false, notice_hot: false, reply: None, mouse: (-1.0, -1.0), press: Spring::new(0.0), drank_at: None,
-            hwnd, app, d2d, rt, stroke, mem: CreateCompatibleDC(None), dib: HBITMAP::default(), old: HGDIOBJ::default(), origin: (0, 0), dpi: 1.0, fit: 0.85, notch: 1.0, card: 1.0, size: (0, 0), align: Align::Center, outline: Spring::new(0.0),
+            #[cfg(win)] mem: CreateCompatibleDC(None), #[cfg(win)] dib: HBITMAP::default(), #[cfg(win)] old: HGDIOBJ::default(),
+            hwnd, app, d2d, rt, stroke, drop: 0.0, camera: 0.0, wraps: false, origin: (0, 0), dpi: 1.0, fit: 0.85, notch: 1.0, card: 1.0, size: (0, 0), align: Align::Center, outline: Spring::new(0.0),
             open: Spring::new(0.0), shown: Spring::new(0.0), edge: Spring::new(0.0), want_shown: true, tall: Spring::new(0.0), page_h: Cell::new(0),
             mascot: Mascot::new(now_ms() as u64, mascot_look(&chosen)), over: false, pen, timer_end: None, tab: Tab::Home, tracking: false, last: None, bbox: (0, 0, 0, 0), buttons_down: false, bump_down: false, offer: Spring::new(0.0), send_press: None, greet_pending: true, greet_at: None, drawn: None,
         })
@@ -702,13 +782,23 @@ impl Ui {
         self.dpi = dpi;
         self.align = Align::parse(&position);
         ([self.fit, self.notch, self.card], self.origin, self.size) = layout(m, dpi, self.align, sizes.map(size_scale));
+        let k = self.fit * dpi;
+        (self.drop, self.camera, self.wraps) = under_camera(camera_of(&display), m.top, (self.origin.0, self.origin.0 + self.size.0), closed_span(self.align, self.notch, self.card), self.align, k);
+        self.size.1 += (self.drop * k).ceil() as i32;
+        self.new_canvas();
+        self.rt.SetDpi(96.0 * self.dpi, 96.0 * self.dpi);
+    }
+    /// A bitmap of the canvas' size to draw in, where the window shows it.
+    #[cfg(not(win))]
+    unsafe fn new_canvas(&mut self) { self.rt.resize(self.size); shell::place(self.origin, self.size, self.dpi); }
+    #[cfg(win)]
+    unsafe fn new_canvas(&mut self) {
         if !self.dib.is_invalid() { SelectObject(self.mem, self.old); let _ = DeleteObject(self.dib); }
         let mut info = BITMAPINFO::default();
         info.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: self.size.0, biHeight: -self.size.1, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() };
         let mut bits = std::ptr::null_mut();
         if let Ok(dib) = CreateDIBSection(self.mem, &info, DIB_RGB_COLORS, &mut bits, None, 0) { self.dib = dib; self.old = SelectObject(self.mem, dib); }
         let _ = self.rt.BindDC(self.mem, &RECT { left: 0, top: 0, right: self.size.0, bottom: self.size.1 });
-        self.rt.SetDpi(96.0 * self.dpi, 96.0 * self.dpi);
     }
     fn animate(&self) { ANIMATING.store(true, Ordering::SeqCst); }
     /// A new reminder: only while the notch is on screen (as the capsule, mini notch or panel); else the caller shows its own window.
@@ -1068,14 +1158,32 @@ impl Ui {
     fn design(&self, x: f32, y: f32) -> (f32, f32) { let k = self.fit * self.dpi; ((x + self.bbox.0 as f32) / k, (y + self.bbox.1 as f32) / k - self.slide()) }
     /// The current notch: width, height, bottom radius, top offset, wing size and top corner radius.
     /// One spring opens the panel, another shrinks the mini notch into the capsule; every measure follows them together.
-    fn shape(&self) -> (f32, f32, f32, f32, f32, f32) { notch_shape(self.opened(), self.tall.x, self.edge.x, self.offer.x, self.notch) }
+    fn shape(&self) -> (f32, f32, f32, f32, f32, f32) {
+        let mut s = notch_shape(self.opened(), self.tall.x, self.edge.x, self.offer.x, self.notch);
+        // Never narrower than the camera housing it hangs from (the capsule has let go of it).
+        s.0 = s.0.max(self.camera * self.holds());
+        // Around the housing the resting bump is as tall as the menu bar: round like the housing, not with the bump's small corners.
+        if self.camera > 0.0 { s.2 = s.2.max(HOUSING_CORNER * self.holds()); }
+        s
+    }
+    /// How far down everything starts now: under the housing always, beside it only as the panel opens (under_camera).
+    fn dropped(&self) -> f32 { if self.wraps { self.drop } else { self.drop * self.opened().clamp(0.0, 1.0) } }
+    /// How much the notch holds on to the screen's top: 0 as the floating capsule of a dragged file, else 1.
+    fn holds(&self) -> f32 { 1.0 - smooth(self.offer.x) * smooth(self.edge.x) * (1.0 - smooth(self.open.x / 0.3)) }
     /// How far the panel is open as drawn: really, or as the outline while its size is dragged.
     fn opened(&self) -> f32 { if self.outline.x > 0.0 { self.open.x.max(self.outline.x) } else { self.open.x } }
     fn center(&self, w: f32) -> f32 { center(self.align, w, self.notch) }
-    fn slide(&self) -> f32 { let (_, h, _, top, _, _) = self.shape(); -(1.0 - self.shown.x.clamp(0.0, 1.0)) * (h + top + 16.0) }
+    fn slide(&self) -> f32 { let (_, h, _, top, _, _) = self.shape(); self.dropped() - (1.0 - self.shown.x.clamp(0.0, 1.0)) * (h + top + 16.0 + self.dropped()) }
     unsafe fn click_through(&self, on: bool) {
         // Never while a clickable reminder is out.
         let on = on && self.notice.is_none();
+        #[cfg(not(win))]
+        shell::click_through(on);
+        #[cfg(win)]
+        self.set_click_through(on);
+    }
+    #[cfg(win)]
+    unsafe fn set_click_through(&self, on: bool) {
         let ex = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
         let want = if on { ex | WS_EX_TRANSPARENT.0 as isize } else { ex & !(WS_EX_TRANSPARENT.0 as isize) };
         if want != ex { SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, want); }
@@ -1122,12 +1230,14 @@ impl Ui {
         let (w, h, ..) = self.shape();
         self.edge.to > 0.5 && self.open.to < 0.5 && (x - self.center(w)).abs() <= w / 2.0 + 5.0 && y <= h + 5.0
     }
-    fn face_rect(&self) -> (f32, f32, f32, f32) { let (c, n) = (anchor(self.align, self.notch), self.notch); (c - COMPACT.0 * n / 2.0, 0.0, c + COMPACT.0 * n / 2.0, COMPACT.1 * n) }
+    fn face_rect(&self) -> (f32, f32, f32, f32) { let (c, n) = (anchor(self.align, self.notch), self.notch); (c - COMPACT.0 * n / 2.0, -self.dropped(), c + COMPACT.0 * n / 2.0, COMPACT.1 * n) }
     /// On the mascot in the closed notch, when a click there is for it.
     fn on_mascot(&self, x: f32, y: f32) -> bool {
         self.open.to < 0.5 && self.edge.to < 0.5 && (0.0..=COMPACT.1 * self.notch).contains(&y) && self.mascot.at(((x - anchor(self.align, self.notch)) / self.notch) as f64)
     }
     unsafe fn mouse_move(&mut self, x: f32, y: f32) {
+        // (A Mac's shell says by itself when the pointer has left.)
+        #[cfg(win)]
         if !self.tracking { let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: self.hwnd, dwHoverTime: 0 }; let _ = TrackMouseEvent(&mut t); self.tracking = true; }
         let (cx, cy) = self.on_card(x, y);
         let hot = self.drank_at.is_none() && self.nspring.to > 0.5 && self.notice.as_ref().is_some_and(|n| n.kind == 3) && self.on_water_button(cx, cy);
@@ -1169,6 +1279,14 @@ impl Ui {
         SLEEP_PENDING.store(false, Ordering::SeqCst);
         PAGE_SHOWN.store(false, Ordering::SeqCst);
         let Some(w) = self.app.get_webview_window("panel") else { return };
+        // Hidden, WebKit rests the page by itself.
+        #[cfg(not(win))]
+        shell::page_hide(&w, self.before);
+        #[cfg(win)]
+        self.suspend_page(w);
+    }
+    #[cfg(win)]
+    fn suspend_page(&self, w: tauri::WebviewWindow) {
         let _ = w.hide();
         self.clip_page(true);
         let _ = w.with_webview(|wv| unsafe {
@@ -1196,8 +1314,26 @@ impl Ui {
         let target = if self.tall.busy() { want.max(now) } else { want };
         if target == now { return; }
         self.page_h.set(target);
+        // (On a Mac clip_page places the page, its height included.)
+        #[cfg(not(win))]
+        let _ = w;
+        #[cfg(win)]
         let _ = w.set_size(tauri::PhysicalSize::new(((PANEL.0 + 2.0 * EAR) * px).round() as u32, target));
     }
+    #[cfg(not(win))]
+    fn clip_page(&self, full: bool) {
+        let Some(w) = self.app.get_webview_window("panel") else { return };
+        let (sw, sh, r, _, ear, _) = self.shape();
+        // Points: the page's place on the screen, and in it the notch's body and wings. Under a camera housing the wings are
+        // at the screen's top, above the page.
+        let (k, dpi) = (self.fit as f64, self.dpi as f64);
+        let (x0, wide) = (MID - PANEL.0 / 2.0 - EAR, PANEL.0 + 2.0 * EAR);
+        let place = [self.origin.0 as f64 / dpi + x0 as f64 * k, self.origin.1 as f64 / dpi + self.dropped() as f64 * k, wide as f64 * k, self.page_h.get() as f64 / dpi];
+        let c = self.center(sw) - x0;
+        let cut = [c - sw / 2.0, c + sw / 2.0, sh, r, if self.drop > 0.0 { 0.0 } else { ear }].map(|v| v as f64 * k);
+        shell::page_place(&w, place, (!full).then_some(cut));
+    }
+    #[cfg(win)]
     fn clip_page(&self, full: bool) {
         let Some(w) = self.app.get_webview_window("panel") else { return };
         let Ok(h) = w.hwnd() else { return };
@@ -1225,6 +1361,9 @@ impl Ui {
         }
     }
     /// Wakes a sleeping page (normal memory, running scripts) before it is shown.
+    #[cfg(not(win))]
+    fn wake_page(&self) {}
+    #[cfg(win)]
     fn wake_page(&self) {
         let Some(w) = self.app.get_webview_window("panel") else { return };
         let _ = w.with_webview(|wv| unsafe {
@@ -1249,7 +1388,11 @@ impl Ui {
         if self.open.to > 0.5 && self.open.x > 0.2 && PAGE_READY.load(Ordering::SeqCst) && !PAGE_SHOWN.swap(true, Ordering::SeqCst) {
             PAGE_USED.store(true, Ordering::SeqCst);
             if let Some(w) = self.app.get_webview_window("panel") {
-                let _ = w.show(); let _ = w.set_focus();
+                #[cfg(win)]
+                { let _ = w.show(); let _ = w.set_focus(); }
+                // In its place and cut to the shape before it can be seen.
+                #[cfg(not(win))]
+                { self.fit_page_height(); self.clip_page(false); shell::page_show(&w); }
                 let _ = w.emit("panel-show", ());
             }
         }
@@ -1425,11 +1568,14 @@ impl Ui {
         // Physical pixels: the chosen display may not have the primary display's scale.
         let px = self.dpi * k;
         // An ear wider on each side than the panel (see clip_page).
+        #[cfg(win)]
         let (x, y) = (self.origin.0 + ((MID - PANEL.0 / 2.0 - EAR) * px).round() as i32, self.origin.1);
-        let (pw, ph) = (((PANEL.0 + 2.0 * EAR) * px).round() as u32, ((PANEL.1 + TALLEST) * px).round() as u32);
+        let ph = ((PANEL.1 + TALLEST) * px).round() as u32;
+        #[cfg(win)]
+        let pw = ((PANEL.0 + 2.0 * EAR) * px).round() as u32;
         self.page_h.set(ph);
         let tab = match self.tab { Tab::Home => "home", Tab::Music => "music", Tab::Shelf => "shelf", Tab::Send => "send" };
-        let url = format!("index.html?panel=1&scale={k:.4}&tab={tab}");
+        let url = format!("index.html?panel=1&scale={k:.4}&tab={tab}{}", if self.drop > 0.0 { "&camera=1" } else { "" });
         let app = self.app.clone();
         // Built off this thread: Tauri creates windows through its own event loop.
         std::thread::spawn(move || {
@@ -1439,8 +1585,13 @@ impl Ui {
                 if !WANT_PAGE.load(Ordering::SeqCst) { break; }
                 if app.get_webview_window("panel").is_none() {
                     built = tauri::WebviewWindowBuilder::new(&app, "panel", tauri::WebviewUrl::App(url.clone().into())).title("Sora").inner_size(((PANEL.0 + 2.0 * EAR) * k) as f64, ((PANEL.1 + TALLEST) * k) as f64)
+                        // macOS keeps the first click on a window behind another app (after a file was dropped here, say) to itself.
+                        .accept_first_mouse(true)
                         .decorations(false).transparent(true).shadow(false).resizable(false).always_on_top(true).skip_taskbar(true).visible(false).build().ok();
+                    #[cfg(win)]
                     if let Some(w) = &built { let _ = w.set_position(tauri::PhysicalPosition::new(x, y)); let _ = w.set_size(tauri::PhysicalSize::new(pw, ph)); break; }
+                    #[cfg(not(win))]
+                    if let Some(w) = &built { shell::page_built(w); break; }
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
@@ -1471,7 +1622,7 @@ impl Ui {
                 if click && DIALOGS.load(Ordering::SeqCst) == 0 && !crate::desktop::DRAG_ACTIVE.load(Ordering::SeqCst) && !crate::drag_out::holding(&self.app) {
                     {
                         let k = self.fit * self.dpi;
-                        let (x, y) = ((c.x - self.origin.0) as f32 / k, (c.y - self.origin.1) as f32 / k);
+                        let (x, y) = ((c.x - self.origin.0) as f32 / k, (c.y - self.origin.1) as f32 / k - self.dropped());
                         let (w, h, ..) = self.shape();
                         let (cx, cy) = self.on_card(x, y);
                         if ((x - self.center(w)).abs() > w / 2.0 || y > h) && !self.on_notice(cx, cy) {
@@ -1544,6 +1695,9 @@ impl Ui {
 
     // ---- frames
     unsafe fn frame(&mut self) -> bool {
+        // The keyboard belongs to the app in front again once no reply is typed.
+        #[cfg(not(win))]
+        if self.reply.is_none() { shell::release_keys(); }
         let now = Instant::now();
         let dt = self.last.map_or(1.0 / 60.0, |t| now.saturating_duration_since(t).as_secs_f32()).clamp(0.001, 0.05);
         self.last = Some(now);
@@ -1576,7 +1730,10 @@ impl Ui {
         }
         if self.greet_at.map_or(false, |t| now >= t) { self.greet_at = None; self.mascot.greet(); }
         if !self.want_shown && self.shown.x <= 0.001 && !self.shown.busy() {
+            #[cfg(win)]
             let _ = ShowWindow(self.hwnd, SW_HIDE);
+            #[cfg(not(win))]
+            shell::hide();
             self.end_notice();
             if let Ok(mut r) = CAPSULE_RECT.lock() { *r = None; }
             if let Ok(mut g) = NOTCH_GEOM.lock() { *g = None; }
@@ -1599,11 +1756,11 @@ impl Ui {
         if let Ok(mut r) = CAPSULE_RECT.lock() {
             let (w, h, _, top, ..) = self.shape();
             let k = self.fit * self.dpi;
-            *r = resting.then(|| (self.origin.0 + ((self.center(w) - w / 2.0) * k).round() as i32, self.origin.1 + (top * k).round() as i32, (w * k).round() as i32, (h * k).round() as i32));
+            *r = resting.then(|| (self.origin.0 + ((self.center(w) - w / 2.0) * k).round() as i32, self.origin.1 + ((top + self.dropped()) * k).round() as i32, (w * k).round() as i32, (h * k).round() as i32));
             if let Ok(mut g) = NOTCH_GEOM.lock() {
                 *g = Some((self.origin.0 + (self.center(w) * k).round() as i32, self.origin.1 + ((top + h + self.slide()) * k).round() as i32));
                 if self.open.to < 0.5 && self.open.x < 0.001 && !self.open.busy() && self.shown.x > 0.99 && !self.shown.busy() {
-                    if let Ok(mut b) = BUMP_GEOM.lock() { *b = g.map(|(cx, _)| (cx, self.origin.1 + (BUMP.1 * self.notch * k).round() as i32)); }
+                    if let Ok(mut b) = BUMP_GEOM.lock() { *b = g.map(|(cx, _)| (cx, self.origin.1 + ((BUMP.1 * self.notch + self.dropped()) * k).round() as i32)); }
                 }
             }
         }
@@ -1614,6 +1771,7 @@ impl Ui {
         if (settled_open || settled_capsule) && self.notice.is_none() { self.last = None; return false; }
         true
     }
+    #[cfg_attr(not(win), allow(unused_unsafe))]
     fn brush(&self, hex: u32, a: f32) -> Option<ID2D1SolidColorBrush> { unsafe { self.rt.CreateSolidColorBrush(&color(hex, a), None).ok() } }
     unsafe fn shape_geometry(&self) -> Option<ID2D1PathGeometry> {
         let (w, h, r, top, ear, tr) = self.shape();
@@ -1623,31 +1781,34 @@ impl Ui {
         let s = g.Open().ok()?;
         let arc = |x: f32, y: f32, rad: f32, cw: bool| D2D1_ARC_SEGMENT { point: pt(x, y), size: D2D_SIZE_F { width: rad, height: rad }, rotationAngle: 0.0, sweepDirection: if cw { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE }, arcSize: D2D1_ARC_SIZE_SMALL };
         // Top edge with the inverted corner wings (or, as the capsule, rounded top corners), straight sides, rounded bottom.
+        // Under a camera housing the top edge is still the screen's.
+        let high = top - self.dropped() * self.holds();
         if ear > 0.05 {
-            s.BeginFigure(pt(l - ear, top), D2D1_FIGURE_BEGIN_FILLED);
-            s.AddLine(pt(rt + ear, top));
-            s.AddArc(&arc(rt, top + ear, ear, false));
+            s.BeginFigure(pt(l - ear, high), D2D1_FIGURE_BEGIN_FILLED);
+            s.AddLine(pt(rt + ear, high));
+            s.AddArc(&arc(rt, high + ear, ear, false));
         } else {
-            s.BeginFigure(pt(l + tr, top), D2D1_FIGURE_BEGIN_FILLED);
-            s.AddLine(pt(rt - tr, top));
-            if tr > 0.05 { s.AddArc(&arc(rt, top + tr, tr, true)); }
+            s.BeginFigure(pt(l + tr, high), D2D1_FIGURE_BEGIN_FILLED);
+            s.AddLine(pt(rt - tr, high));
+            if tr > 0.05 { s.AddArc(&arc(rt, high + tr, tr, true)); }
         }
         s.AddLine(pt(rt, top + h - r));
         if r > 0.05 { s.AddArc(&arc(rt - r, top + h, r, true)); }
         s.AddLine(pt(l + r, top + h));
         if r > 0.05 { s.AddArc(&arc(l, top + h - r, r, true)); }
         if ear > 0.05 {
-            s.AddLine(pt(l, top + ear));
-            s.AddArc(&arc(l - ear, top, ear, false));
+            s.AddLine(pt(l, high + ear));
+            s.AddArc(&arc(l - ear, high, ear, false));
         } else {
-            s.AddLine(pt(l, top + tr));
-            if tr > 0.05 { s.AddArc(&arc(l + tr, top, tr, true)); }
+            s.AddLine(pt(l, high + tr));
+            if tr > 0.05 { s.AddArc(&arc(l + tr, high, tr, true)); }
         }
         s.EndFigure(D2D1_FIGURE_END_CLOSED);
         s.Close().ok()?;
         Some(g)
     }
     unsafe fn render(&mut self) {
+        #[cfg(win)]
         if self.dib.is_invalid() { return; }
         let (w, h, _, top, ear, _) = self.shape();
         let k = self.fit * self.dpi;
@@ -1674,10 +1835,10 @@ impl Ui {
         let card = mul(scale(c, c), base);
         let face_base = mul(mul(scale(n, n), translate(anchor(self.align, n), 0.0)), base);
         rt.SetTransform(&base);
-        if let (Some(g), Some(b)) = (self.shape_geometry(), self.brush(BLACK, 1.0)) {
+        if let (Some(g), Some(b)) = (self.shape_geometry(), self.brush(if self.drop > 0.0 { HOUSING_BLACK } else { BLACK }, 1.0)) {
             // While a reminder floats, the resting bump slides up out of sight; a dragged file or a recording brings it back.
             let away = pill.map_or(0.0, |p| smooth(p.6) * smooth(self.edge.x) * (1.0 - self.offer.x.clamp(0.0, 1.0)));
-            if away > 0.0 && !RECORDING.load(Ordering::SeqCst) { rt.SetTransform(&mul(translate(0.0, dy - (h + 2.0) * away), scale(self.fit, self.fit))); }
+            if away > 0.0 && !RECORDING.load(Ordering::SeqCst) { rt.SetTransform(&mul(translate(0.0, dy - (h + 2.0 + self.dropped()) * away), scale(self.fit, self.fit))); }
             rt.FillGeometry(&g, &b, None);
             rt.SetTransform(&base);
         }
@@ -1716,10 +1877,17 @@ impl Ui {
         rt.SetTransform(&identity);
         rt.PopAxisAlignedClip();
         let _ = rt.EndDraw(None, None);
+        self.show_canvas();
+    }
+    /// Hands what was drawn to the screen.
+    #[cfg(not(win))]
+    unsafe fn show_canvas(&self) { shell::present(&self.rt, self.bbox, self.shown.x.clamp(0.0, 1.0)); }
+    #[cfg(win)]
+    unsafe fn show_canvas(&self) {
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (self.shown.x.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
-        let pos = POINT { x: self.origin.0 + bx0, y: self.origin.1 };
+        let pos = POINT { x: self.origin.0 + self.bbox.0, y: self.origin.1 };
         let size = SIZE { cx: self.bbox.2, cy: self.bbox.3 };
-        let src = POINT { x: bx0, y: 0 };
+        let src = POINT { x: self.bbox.0, y: 0 };
         let _ = UpdateLayeredWindow(self.hwnd, None, Some(&pos), Some(&size), self.mem, Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
         if !IsWindowVisible(self.hwnd).as_bool() { let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); }
     }
@@ -2179,6 +2347,48 @@ mod tests {
         assert!((size - 0.37).abs() < 1e-4 && beside == 0.0 && room == 1.0, "just the eyes in the capsule");
         let (size, dy, beside, room) = face_in(0.0, COMPACT.1);
         assert!(size == 1.0 && dy.abs() < 1e-4 && beside == 1.0 && room == 1.0, "the whole face where it rests");
+    }
+    #[test]
+    fn a_camera_housing_pushes_the_contents_down_and_is_always_wrapped() {
+        // A 14" MacBook Pro at 2x: 3024 px wide, the housing 1326..1698 and 64 px tall, the canvas in the middle.
+        let camera = Some((1326, 1698, 64));
+        let (drop, least, under) = under_camera(camera, 0, (880, 2144), closed_span(Align::Center, 1.0, 1.0), Align::Center, 1.7);
+        assert!((drop - 64.0 / 1.7).abs() < 0.01 && (least - (372.0 / 1.7 + 8.0)).abs() < 0.01 && least < COMPACT.0 && under, "{drop} {least}");
+        let side = closed_span(Align::Left, 1.0, 1.0);
+        assert_eq!(under_camera(camera, 0, (40, 1304), side, Align::Left, 1.7), (0.0, 0.0, false), "beside it nothing changes");
+        assert_eq!(under_camera(None, 0, (880, 2144), side, Align::Center, 1.7), (0.0, 0.0, false));
+        let (drop, least, under) = under_camera(camera, 0, (100, 1364), side, Align::Left, 1.7);
+        assert!(drop > 0.0 && least == 0.0 && !under, "only the open panel reaches it");
+    }
+    /// Every Mac with a camera housing (14" and 16" MacBook Pro, 13" and 15" MacBook Air, M1 to M5) at every size of its
+    /// display settings, as macOS reports it, and at every size in Sora's settings.
+    #[test]
+    fn the_notch_fits_every_mac() {
+        // Native width of the display, housing width and height on it (px).
+        for (native, housing, tall) in [(3024.0, 370.0, 64.0), (3456.0, 370.0, 64.0), (2560.0, 358.0, 64.0), (2880.0, 358.0, 64.0), (3024.0, 330.0, 56.0), (3456.0, 400.0, 74.0)] {
+            for wide in [1024.0f32, 1147.0, 1280.0, 1352.0, 1470.0, 1512.0, 1710.0, 1728.0, 1800.0, 2056.0] {
+                let k = wide / native * 2.0; // px of the 2x picture macOS draws, for one of the display
+                let screen = RECT { left: 0, top: 0, right: (wide * 2.0) as i32, bottom: (wide * 1.3) as i32 };
+                let camera = (((wide * 2.0 - housing * k) / 2.0).round() as i32, ((wide * 2.0 + housing * k) / 2.0).round() as i32, (tall * k).round() as i32);
+                for size in 0..=4 { for align in [Align::Left, Align::Center, Align::Right] {
+                    let s = size_scale(size * 25);
+                    let ([fit, notch, card], origin, canvas) = layout(screen, 2.0, align, [s, s, s]);
+                    let px = fit * 2.0;
+                    let span = closed_span(align, notch, card);
+                    let (drop, least, under) = under_camera(Some(camera), 0, (origin.0, origin.0 + canvas.0), span, align, px);
+                    let label = format!("{native} at {wide}, size {size}, {}", match align { Align::Left => "left", Align::Center => "middle", Align::Right => "right" });
+                    if align == Align::Center {
+                        assert!(under && (drop * px - camera.2 as f32).abs() < 0.5, "{label}: contents start under the housing");
+                        let mid = origin.0 as f32 + MID * px;
+                        assert!(mid - least / 2.0 * px <= camera.0 as f32 && mid + least / 2.0 * px >= camera.1 as f32, "{label}: wraps the housing");
+                        assert!(least <= CW - 2.0 * EAR, "{label}: fits the canvas");
+                    } else if !under {
+                        let (l, r) = (origin.0 as f32 + span.0 * px, origin.0 as f32 + span.1 * px);
+                        assert!(r <= camera.0 as f32 || l >= camera.1 as f32, "{label}: beside the housing");
+                    }
+                } }
+            }
+        }
     }
     #[test]
     fn a_drag_is_not_a_click() {

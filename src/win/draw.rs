@@ -1,12 +1,33 @@
 //! Drawing helpers shared by the native notch (notch_ui.rs): springs and easing, colours and transforms, SVG paths,
 //! the bundled Poppins font, and decoded pictures (avatars, album art).
+#[cfg(win)]
 use windows::{core::Interface, Foundation::Numerics::Matrix3x2,
     Win32::{Foundation::E_FAIL, Graphics::{Direct2D::{Common::*, *}, DirectWrite::*, Imaging::*}, System::Com::*, UI::Shell::SHCreateMemStream}};
+// A Mac draws with the same names (mac/win32).
+#[cfg(not(win))]
+use crate::win32 as windows;
+#[cfg(not(win))]
+use windows::{Foundation::Numerics::Matrix3x2, Win32::Graphics::{Direct2D::*, DirectWrite::*}};
 
 /// A decoded picture: BGRA rows top-down, premultiplied alpha.
 pub struct Picture { pub width: u32, pub height: u32, pub bgra: Vec<u8> }
 
+/// Decodes jpeg/png bytes (avatars, album art) to a premultiplied picture px device pixels on its longer side.
+#[cfg(not(win))]
+pub fn decode(bytes: &[u8], px: u32) -> Result<Picture, String> {
+    let from = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let k = px.max(1) as f32 / from.width().max(from.height()).max(1) as f32;
+    let side = |v: u32| ((v as f32 * k).round() as u32).max(1);
+    // Multiplied by its alpha before it is resized, so a see-through edge brings no dark rim.
+    let mut whole = from.into_rgba8();
+    for p in whole.pixels_mut() { let a = p.0[3] as u32; for c in &mut p.0[..3] { *c = ((*c as u32 * a + 127) / 255) as u8; } }
+    let small = image::imageops::resize(&whole, side(whole.width()), side(whole.height()), image::imageops::FilterType::CatmullRom);
+    let (width, height) = small.dimensions();
+    let bgra = small.pixels().flat_map(|p| { let [r, g, b, a] = p.0; [b.min(a), g.min(a), r.min(a), a] }).collect();
+    Ok(Picture { width, height, bgra })
+}
 /// Runs f with Windows Imaging ready on this thread.
+#[cfg(win)]
 fn with_wic<T>(f: impl FnOnce(&IWICImagingFactory) -> windows::core::Result<T>) -> Result<T, String> {
     unsafe {
         let started = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
@@ -17,6 +38,7 @@ fn with_wic<T>(f: impl FnOnce(&IWICImagingFactory) -> windows::core::Result<T>) 
 }
 /// Resamples a picture once, with a good filter, so its longer side is exactly px device pixels and it can be drawn 1:1
 /// (a linear filter shrinking 128 px into 26 makes pictures look broken).
+#[cfg(win)]
 unsafe fn fit(wic: &IWICImagingFactory, source: &IWICBitmapSource, px: u32) -> windows::core::Result<Picture> {
     let (mut w, mut h) = (0, 0);
     source.GetSize(&mut w, &mut h)?;
@@ -31,6 +53,7 @@ unsafe fn fit(wic: &IWICImagingFactory, source: &IWICBitmapSource, px: u32) -> w
     Ok(Picture { width: tw, height: th, bgra })
 }
 /// Decodes jpeg/png bytes (avatars, album art) to a premultiplied picture px device pixels on its longer side.
+#[cfg(win)]
 pub fn decode(bytes: &[u8], px: u32) -> Result<Picture, String> {
     with_wic(|wic| unsafe {
         let stream = SHCreateMemStream(Some(bytes)).ok_or_else(|| windows::core::Error::from(E_FAIL))?;
@@ -121,8 +144,10 @@ pub(crate) fn translate(x: f32, y: f32) -> Matrix3x2 { mat(1.0, 0.0, 0.0, 1.0, x
 pub(crate) fn scale(x: f32, y: f32) -> Matrix3x2 { mat(x, 0.0, 0.0, y, 0.0, 0.0) }
 
 // ---------------------------------------------------------------- fonts
+#[cfg(win)]
 const POPPINS: [&[u8]; 3] = [include_bytes!("../../ui/fonts/Poppins-Regular.woff2"), include_bytes!("../../ui/fonts/Poppins-Medium.woff2"), include_bytes!("../../ui/fonts/Poppins-SemiBold.woff2")];
 /// Poppins from the bundled WOFF2 files (Windows 10 1703+ unpacks them); None means the system font is used instead.
+#[cfg(win)]
 pub(crate) unsafe fn poppins(dw: &IDWriteFactory) -> Option<IDWriteFontCollection> {
     let f5: IDWriteFactory5 = dw.cast().ok()?;
     let loader = f5.CreateInMemoryFontFileLoader().ok()?;
@@ -143,6 +168,10 @@ pub(crate) unsafe fn poppins(dw: &IDWriteFactory) -> Option<IDWriteFontCollectio
     f5.CreateFontCollectionFromFontSet(&set).ok()?.cast().ok()
 }
 
+
+/// A Mac's text engine carries Poppins itself (mac/win32/coretext.rs).
+#[cfg(not(win))]
+pub(crate) unsafe fn poppins(_: &IDWriteFactory) -> Option<IDWriteFontCollection> { Some(IDWriteFontCollection) }
 
 pub(crate) unsafe fn path_geometry(d2d: &ID2D1Factory, segs: &[Seg]) -> Option<ID2D1PathGeometry> { build_geometry(d2d, segs, false) }
 /// The same outline as a filled shape (a logo), filled by the non-zero rule like SVG.

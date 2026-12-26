@@ -17,9 +17,10 @@ pub(crate) use os::*;
 
 
 /// cpu_ghz: the CPU's clock now. gpu_temp: °C of the hottest GPU that reports one (Task Manager's source, WDDM 2.9+
-/// drivers; integrated GPUs usually report none).
+/// drivers; integrated GPUs usually report none). heat and gpu_mem: what a Mac tells instead of those two: how hot it runs
+/// (0 cool to 3 very hot) and the bytes of memory its GPU uses.
 #[derive(Serialize, Default, Debug, PartialEq)]
-pub struct Stats { cpu: Option<f64>, cpu_ghz: Option<f64>, gpu: Option<f64>, gpu_temp: Option<f64>, disk: Option<f64>, down: Option<f64>, up: Option<f64>, mem_used: u64, mem_total: u64 }
+pub struct Stats { cpu: Option<f64>, cpu_ghz: Option<f64>, gpu: Option<f64>, gpu_temp: Option<f64>, heat: Option<u8>, gpu_mem: Option<f64>, disk: Option<f64>, down: Option<f64>, up: Option<f64>, mem_used: u64, mem_total: u64 }
 
 /// GHz from the base clock in MHz and the performance percentage.
 fn ghz(base_mhz: Option<f64>, performance: Option<f64>) -> Option<f64> {

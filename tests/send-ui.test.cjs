@@ -1,6 +1,39 @@
 // An isolated notch-size fixture. No OS cursor, clipboard or network peers are used.
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const {chromium}=require('playwright'),ui=path.resolve(__dirname,'../ui');
+// On a Mac: AirDrop comes first, needs no device picked here, and its end (sent, closed, failed) arrives as an event.
+async function airdrop(b,url){
+ const page=await b.newPage({viewport:{width:720,height:234},userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url);
+ await page.evaluate(async()=>{
+   const listeners={};window.__TAURI__={event:{listen:(n,cb)=>listeners[n]=cb}};window.__fire=(n,p)=>listeners[n]({payload:p});
+   window.queue=['a.jpg','b.pdf','c.mov'].map(name=>({path:'/'+name,name,size:2048,available:true,directory:false}));
+   const {createSend}=await import('./send.js');document.querySelector('#send').classList.add('active');
+   const send=createSend(async(n,args)=>{
+     if(n==='send_list')return window.queue;if(n==='send_remove'){window.queue=window.queue.filter(f=>!args.paths.includes(f.path));return window.queue}
+     if(n==='send_scan'){window.scans=(window.scans||0)+1;return[]}if(n==='peer_state')return{on:false,contacts:[],pair:null};
+     if(n==='airdrop_send'){window.dropped=(window.dropped||[]).concat([args.paths]);if(window.dropError)throw window.dropError;return null}
+     return null},async()=>[]);window.send=send;send.enter();
+ });
+ await page.waitForFunction(()=>document.querySelector('#send-name').textContent!=='Choose files');
+ const text=q=>page.locator(q).textContent();
+ assert.deepEqual([await text('#send-via'),await text('#send-alias')],['AirDrop','iPhone, iPad or Mac'],'the way a new Mac starts with');
+ await page.click('#send-source');if(await text('#send-count')!=='3 selected')await page.click('#send-all');await page.keyboard.press('Escape');
+ await page.click('#send-peer');await page.waitForSelector('.air-hint');assert.equal(await page.locator('.radar .ring').first().isHidden(),true,'nothing pulses: Sora looks for nobody here');
+ assert.deepEqual([await page.locator('#send-scan').isHidden(),await page.locator('#send-manual').isHidden()],[true,true]);assert.equal(await page.evaluate(()=>window.scans||0),0,'no LocalSend search either');
+ await page.click('#method-button');assert.deepEqual(await page.locator('#method-menu button').allTextContents(),['AirDrop','LocalSend','Quick Share','QR Code','Contact']);
+ await page.screenshot({path:path.join(__dirname,'artifacts','send-airdrop-menu.png')});await page.click('#method-menu button[data-method=airdrop]');await page.keyboard.press('Escape');
+ assert.equal(await page.locator('#send-go').isDisabled(),false);await page.click('#send-go');await page.waitForFunction(()=>window.dropped?.length===1);
+ assert.deepEqual((await page.evaluate(()=>window.dropped[0])).sort(),['/a.jpg','/b.pdf','/c.mov']);assert.match(await text('#send-note'),/AirDrop window/);
+ await page.screenshot({path:path.join(__dirname,'artifacts','send-airdrop.png')});
+ // Closed without sending: everything stays, and it can start again at once.
+ await page.evaluate(()=>window.__fire('airdrop',{sent:false,paths:window.dropped[0],error:null}));assert.equal(await text('#send-note'),'');assert.equal(await page.locator('#send-go').isDisabled(),false);
+ await page.evaluate(()=>window.__fire('airdrop',{sent:false,paths:window.dropped[0],error:'It broke.'}));assert.equal(await text('#send-note'),'It broke.');
+ await page.evaluate(()=>window.dropError='AirDrop is not available. Turn on Wi-Fi and Bluetooth, then try again.');await page.click('#send-go');await page.waitForFunction(()=>/Bluetooth/.test(document.querySelector('#send-note').textContent));
+ await page.evaluate(()=>{window.dropError=null});await page.click('#send-go');await page.waitForFunction(()=>window.dropped.length===3);
+ await page.evaluate(()=>window.__fire('airdrop',{sent:true,paths:window.dropped[2],error:null}));await page.waitForFunction(()=>document.querySelector('#send-note').textContent==='Sent 3 files');
+ assert.equal(await page.evaluate(()=>window.queue.length),0,'sent files leave Send');
+ assert.deepEqual(errors,[]);await page.close();
+}
 async function run(){
  const section=fs.readFileSync(path.join(ui,'index.html'),'utf8').split('<section id="send"')[1].split('<section id="location-editor"')[0];
  const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<body style="margin:0;background:#090b0a;color:white;font:13px Segoe UI"><style>button{background:none;border:0;color:inherit;cursor:pointer}</style><link rel="stylesheet" href="send.css"><link rel="stylesheet" href="peer.css"><main id="notch"><div class="panel-layout"><header><button id="share-disconnect" class="pill-button hidden">Disconnect</button><button id="peer-off" class="icon-button" type="button" aria-label="Turn off Direct Transfer" hidden>o</button><span class="info-wrap">i</span></header><section id="send"'+section+'</div></main>');return}
@@ -211,6 +244,7 @@ async function run(){
      assert.equal(await page.locator('#send-sheet-title').textContent(),'Nearby devices');assert.deepEqual(await page.evaluate(()=>[document.querySelector('#notch').style.getPropertyValue('--sh-h'),window.tallPx]),['294px',60],'off and empty are this tall too');assert.notEqual(await page.locator('#notch .info-wrap').evaluate(e=>getComputedStyle(e).display),'none','(i) is back for the other ways');await page.keyboard.press('Escape');
    }
    assert.deepEqual(errors,[]);
+   await airdrop(b,'http://127.0.0.1:'+server.address().port);
    console.log('PASS 80-file layout, select all, aggregate progress, partial approval, retry selection, sent files removed and Send to… from the Tray');
  }finally{if(b)await b.close();server.close()}
 }

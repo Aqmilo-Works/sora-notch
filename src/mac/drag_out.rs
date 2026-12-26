@@ -9,7 +9,7 @@ use objc2_app_kit::{NSApplication, NSDragOperation, NSDraggingContext, NSDraggin
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
 type Done = Box<dyn FnOnce(crate::AppResult<DragEnd>) + Send>;
-struct Ivars { done: Cell<Option<Done>> }
+struct Ivars { done: Cell<Option<Done>>, /** Sora's window (physical px: left, top, right, bottom). */ bounds: (i32, i32, i32, i32) }
 define_class!(
     // The drag's source: copies only, and reports how the drag ended.
     #[unsafe(super(NSObject))]
@@ -26,12 +26,15 @@ define_class!(
 
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
         fn ended(&self, _session: &NSDraggingSession, _point: NSPoint, operation: NSDragOperation) {
-            if let Some(done) = self.ivars().done.take() { done(Ok(DragEnd { accepted: operation != NSDragOperation::None, at: None })); }
+            // Let go over Sora's own window, no other app has the files: the page decides what it means, as on Windows.
+            let (l, t, r, b) = self.ivars().bounds;
+            let at = crate::shell::cursor().filter(|(x, y)| *x >= l && *x < r && *y >= t && *y < b).map(|(x, y)| (x - l, y - t));
+            if let Some(done) = self.ivars().done.take() { done(Ok(DragEnd { accepted: at.is_none() && operation != NSDragOperation::None, at })); }
         }
     }
 );
 
-pub(super) fn start_drag(paths: &[String], _bounds: (i32, i32, i32, i32), window: &tauri::WebviewWindow, done: Done) {
+pub(super) fn start_drag(paths: &[String], bounds: (i32, i32, i32, i32), window: &tauri::WebviewWindow, done: Done) {
     let Some(mtm) = MainThreadMarker::new() else { return done(Err("The drag must start on the main thread".into())) };
     let Ok(ns) = window.ns_window() else { return done(Err("The notch window is not ready".into())) };
     let ns: &NSWindow = unsafe { &*(ns as *const NSWindow) };
@@ -46,7 +49,7 @@ pub(super) fn start_drag(paths: &[String], _bounds: (i32, i32, i32, i32), window
         unsafe { item.setDraggingFrame_contents(NSRect::new(NSPoint::new(at.x - 24.0 + step, at.y - 24.0 - step), NSSize::new(48.0, 48.0)), Some(&icon)) };
         item
     }).collect();
-    let source = FileSource::alloc(mtm).set_ivars(Ivars { done: Cell::new(Some(done)) });
+    let source = FileSource::alloc(mtm).set_ivars(Ivars { done: Cell::new(Some(done)), bounds });
     let source: Retained<FileSource> = unsafe { msg_send![super(source), init] };
     let items = NSArray::from_retained_slice(&items);
     let _session = view.beginDraggingSessionWithItems_event_source(&items, &event, ProtocolObject::from_ref(&*source));

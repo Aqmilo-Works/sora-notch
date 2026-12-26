@@ -1,6 +1,7 @@
 // The Home widgets that are not the classic blocks: Screen Time and Water (data in src/health.rs), Prayer
 // (worked out on this PC from the weather location, see prayer.js) and Markets (src/main.rs quotes). Each only refreshes
 // while it is on Home.
+import { MACHINE } from './logic.js';
 import { codeOf, nameOf, tagOf, listKind, findLocal, guessIdx, kindOfRemote } from './market-codes.js';
 import { PRAYER_METHODS, DEFAULT_METHOD, PRAYERS, PRAYER_NAMES, clock, timesFor, nextPrayer, untilText } from './prayer.js';
 
@@ -53,7 +54,7 @@ export function initHomeCards({ invoke, native, settings, icon, tab, read, persi
       r.className = 's-app'; n.textContent = n.title = a.name; b.style.setProperty('--w', Math.max(4, Math.round(a.secs / top * 100)) + '%'); t.textContent = duration(a.secs);
       r.append(n, b, t); return r;
     }));
-    if (on && !h.apps.length) { const e = document.createElement('p'); e.className = 's-empty'; e.textContent = 'It fills in as you use your PC.'; $('screen-apps').replaceChildren(e); }
+    if (on && !h.apps.length) { const e = document.createElement('p'); e.className = 's-empty'; e.textContent = `It fills in as you use your ${MACHINE}.`; $('screen-apps').replaceChildren(e); }
 
     $('water-glasses').textContent = h.glasses;
     $('water-undo').disabled = !h.glasses;

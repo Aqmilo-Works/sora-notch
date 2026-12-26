@@ -61,30 +61,26 @@ fn duplicate(recent: &mut Vec<(String, Instant)>, title: &str, first: &str) -> b
 
 /// Nothing to put back: Sora never changes another app's banners on macOS.
 pub fn restore_banners() {}
-/// Opens the chat app a card came from (the target is its bundle id); for a native notch, which macOS does not have yet.
-#[allow(dead_code)]
+/// Opens the chat app a card came from (the target is its bundle id).
 pub fn open(target: String) {
     let bundle = target.lines().next().unwrap_or("").to_string();
     if !bundle.is_empty() && bundle.chars().all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c)) { let _ = Command::new("open").args(["-b", &bundle]).spawn(); }
 }
-/// System Settings > Privacy & Security at the page Sora needs: Full Disk Access for chat notifications (the default),
-/// "screen" Screen & System Audio Recording and "microphone" Microphone for Meeting. Fixed addresses only.
-#[tauri::command]
-pub fn notification_access_settings(pane: Option<String>) -> Result<(), String> {
-    let page = match pane.as_deref() { Some("screen") => "Privacy_ScreenCapture", Some("microphone") => "Privacy_Microphone", _ => "Privacy_AllFiles" };
-    Command::new("open").arg(format!("x-apple.systempreferences:com.apple.preference.security?{page}")).spawn().map(|_| ()).map_err(|e| e.to_string())
+/// The newest record's id; None while the database cannot be read.
+fn newest(db: &PathBuf) -> Option<i64> {
+    let out = Command::new("/usr/bin/sqlite3").arg("-readonly").arg(db).arg("select coalesce(max(rec_id), 0) from record;").output().ok().filter(|o| o.status.success())?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
 }
 pub fn start(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
-        let Some(db) = database() else { eprintln!("Sora chat: no Notification Center database"); return };
-        // What is already there when Sora starts is old news; no access (no Full Disk Access yet) is retried quietly.
-        let mut last = loop {
-            match Command::new("/usr/bin/sqlite3").arg("-readonly").arg(&db).arg("select coalesce(max(rec_id), 0) from record;").output() {
-                Ok(o) if o.status.success() => break String::from_utf8_lossy(&o.stdout).trim().parse::<i64>().unwrap_or(0),
-                _ => thread::sleep(Duration::from_secs(30)),
-            }
+        // What is already there when Sora starts is old news. Without Full Disk Access the database does not even seem to
+        // be there, so that is asked again until it is allowed.
+        let (db, mut last) = loop {
+            if let Some(found) = crate::permissions::disk().then(database).flatten().and_then(|db| newest(&db).map(|n| (db, n))) { break found; }
+            thread::sleep(Duration::from_secs(10));
         };
+        eprintln!("Sora chat: reading notifications");
         let mut recent = Vec::new();
         let mut done: HashSet<i64> = HashSet::new();
         loop {

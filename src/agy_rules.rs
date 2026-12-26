@@ -1,5 +1,5 @@
 // Ported from Coucou (github.com/louis-cfm/coucou, windows/src-tauri/src/agy_rules.rs, MIT, Copyright (c) 2026
-// Louis Raillé; see THIRD-PARTY-NOTICES.md). Unchanged except this header and the Coucou names in comments.
+// Louis Raillé; see NOTICES.md). Unchanged except this header and the Coucou names in comments.
 
 // Antigravity's own `command(...)` rules, read from its config files, so the island only asks
 // about the shell commands Antigravity has no rule for (Settings > Labs > Antigravity >

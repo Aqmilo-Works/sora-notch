@@ -53,15 +53,7 @@ fn token() -> String {
 /// Windows or macOS refuse, no leading dots (hidden or relative), at most 180 characters.
 /// Characters that turn the text around: "photo\u{202e}gpj.exe" reads as "photoexe.jpg".
 pub(crate) fn turns_text(c: char) -> bool { matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') }
-/// Marks a received file as from outside, as a browser does, so Windows warns before running it. Best effort: a drive
-/// without alternate streams (FAT, exFAT) cannot hold the mark.
-// shortcut: Windows only; macOS wants the com.apple.quarantine attribute, add it with the Mac check.
-pub(crate) fn mark_from_outside(path: &Path) {
-    if !cfg!(win) { return; }
-    let mut mark = path.as_os_str().to_owned();
-    mark.push(":Zone.Identifier");
-    let _ = std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
-}
+pub(crate) use crate::platform::mark_from_outside;
 pub(crate) fn safe_name(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let clean: String = base.chars().filter(|c| !c.is_control() && !turns_text(*c) && !"<>:\"/\\|?*".contains(*c)).collect();
@@ -82,10 +74,7 @@ pub(crate) fn size_text(b: u64) -> String { if b >= 1 << 30 { format!("{:.1} GB"
 fn files_text(n: usize) -> String { if n == 1 { "1 file".into() } else { format!("{n} files") } }
 
 /// This PC's name on phones and other devices.
-fn alias() -> String {
-    let host = std::env::var("COMPUTERNAME").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| if cfg!(win) { "PC".into() } else { "Mac".into() });
-    format!("Sora · {host}")
-}
+fn alias() -> String { format!("Sora · {}", crate::platform::computer_name()) }
 /// Sora as LocalSend sees it.
 fn identity(app: &AppHandle) -> Value {
     let id = app.state::<crate::lan_send::Network>().id().to_string();
@@ -129,7 +118,7 @@ fn announce_and_answer(app: &AppHandle) {
     let mut hello = me.clone(); hello["announce"] = true.into(); hello["announcement"] = true.into();
     multicast(&serde_json::to_vec(&hello).unwrap_or_default());
     let Ok(sock) = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, None) else { return };
-    let _ = sock.set_reuse_address(true);
+    let _ = crate::lan_send::share_port(&sock);
     if sock.bind(&SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)).into()).is_err() { return; }
     let udp = UdpSocket::from(sock);
     let mut joined: Vec<Ipv4Addr> = Vec::new();

@@ -4,6 +4,7 @@
 // Pictures carry meaning: the meeting app's own logo, the live sound as a waveform. No classic controls.
 import {createAi} from './agents.js';
 import {createPrompter} from './prompter.js';
+import {MACHINE} from './logic.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const ICON = {
@@ -212,7 +213,7 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
       card.classList.add('pc');
       const top = el('div', 'lb-row'), orb = el('span', 'lb-orb'), who = el('div', 'lb-who'), src = el('div', 'lb-row lb-srcs');
       orb.append(icon('speaker'));
-      who.append(el('span', 'lb-name', mt.confirm.title), el('span', 'lb-sub', 'Records everything this PC plays'));
+      who.append(el('span', 'lb-name', mt.confirm.title), el('span', 'lb-sub', `Records everything this ${MACHINE} plays`));
       top.append(orb, who);
       for (const [i, n] of [['wave', 'Music'], ['play', 'Videos'], ['speaker', 'Alerts']]) { const c = el('span', 'lb-src'); c.append(icon(i), document.createTextNode(n)); src.append(c); }
       src.append(el('span', 'lb-src etc', 'etc.'));
@@ -254,7 +255,7 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
       micBtn.setAttribute('aria-pressed', String(mt.mic));
       const moreBtn = iconButton('more', 'More', e => menu(e.currentTarget, [
         {label: 'Scan again', run: () => { radarFrom = performance.now(); mt.scan = null; drawMeeting(); scanMeetings(); }},
-        {label: 'Record all PC audio…', run: () => { mt.confirm = {pc: true, title: 'All PC audio', req: {pid: 0, mode: 'system', mic: mt.mic, broad_ok: true, title: 'All PC audio', provider: 'All PC audio'}}; drawMeeting(); }},
+        {label: `Record all ${MACHINE} audio…`, run: () => { const title = `All ${MACHINE} audio`; mt.confirm = {pc: true, title, req: {pid: 0, mode: 'system', mic: mt.mic, broad_ok: true, title, provider: title}}; drawMeeting(); }},
       ]), 'round');
       if (pick) {
         const top = el('div', 'lb-row');
@@ -637,7 +638,7 @@ export function initLabs({invoke, listen, $, toast, showError, shareDragged}) {
       sec.append(h, row); wrap.append(sec);
     }
     if (!any && !s.overview) wrap.append(el('div', 'lb-empty', 'Nothing clear came out. Read the transcript.'));
-    wrap.append(el('div', 'lb-hint', cloudLabel ? `Made by ${cloudLabel} (cloud AI). Check it against the transcript.` : 'Made by AI on this PC. Check it against the transcript.'));
+    wrap.append(el('div', 'lb-hint', cloudLabel ? `Made by ${cloudLabel} (cloud AI). Check it against the transcript.` : `Made by AI on this ${MACHINE}. Check it against the transcript.`));
     return wrap;
   }
   async function runAi(cmd, args) {

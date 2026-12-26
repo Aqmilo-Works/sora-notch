@@ -16,6 +16,8 @@ pub(super) fn network_disconnected() -> bool {
     }
 }
 /// The Windows build number ("CurrentBuildNumber"), 0 when unknown.
+/// Opens a page in the browser `program`.
+pub(super) fn open_in(program: &Path, url: &str) -> std::io::Result<()> { std::process::Command::new(program).arg(url).spawn().map(|_| ()) }
 pub fn windows_build() -> u32 {
     unsafe {
         let mut buf = [0u16; 32];
@@ -56,6 +58,9 @@ pub(super) fn window_titles() -> HashMap<u32, Vec<String>> {
     unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut map as *mut _ as isize)); }
     map
 }
+/// Not asked on Windows: the windows' titles and the sound are enough there, and it lets every program use the microphone.
+pub(super) fn mic_pids() -> HashSet<u32> { HashSet::new() }
+pub(super) fn ask_microphone() {}
 /// Processes with an audio session that is playing now, on any active output device.
 pub(super) fn active_audio_pids() -> HashSet<u32> {
     let mut out = HashSet::new();

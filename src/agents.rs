@@ -15,7 +15,7 @@
 //! Off unless the Agents feature is on in Settings (Labs).
 //!
 //! The approve/answer flow follows Coucou's relay (github.com/louis-cfm/coucou, MIT, Copyright (c) 2026 Louis Raillé);
-//! see THIRD-PARTY-NOTICES.md.
+//! see NOTICES.md.
 #![cfg_attr(not(win), allow(dead_code, unused_imports))]
 use std::{collections::{BTreeMap, HashMap}, io::Read, path::PathBuf, sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, mpsc, Mutex, OnceLock}, thread, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use serde::Serialize;

@@ -38,12 +38,14 @@ const ID = {
   'Record calls and transcribe them on this PC.': 'Rekam panggilan dan buat transkripnya di PC ini.', 'Reply to messages right from the notch.': 'Balas pesan langsung dari notch.',
   'What changed in this version.': 'Perubahan di versi ini.',
   // macOS
-  'Shortcut and behavior.': 'Pintasan dan perilaku.', 'Open at login': 'Buka saat login', 'Hide over full screen': 'Sembunyikan saat layar penuh',
-  'When an app or video fills the screen': 'Saat aplikasi atau video memenuhi layar', 'Shortcut, size and behavior.': 'Pintasan, ukuran, dan perilaku.',
-  'Size': 'Ukuran', 'Notifications': 'Notifikasi', 'Small': 'Kecil', 'Large': 'Besar',
-  'macOS permissions': 'Izin macOS', 'Full Disk Access': 'Akses Disk Penuh', 'Lets Sora read chat notifications from other apps.': 'Agar Sora bisa membaca notifikasi chat dari aplikasi lain.',
-  'Screen & System Audio Recording': 'Rekaman Layar & Audio Sistem', 'Lets Sora record the sound of the call app.': 'Agar Sora bisa merekam suara aplikasi panggilan.',
-  'Microphone': 'Mikrofon', 'Lets Sora record your voice.': 'Agar Sora bisa merekam suaramu.', 'Open': 'Buka',
+  'Open at login': 'Buka saat login', 'When the Mac is not used for': 'Saat Mac tidak dipakai selama',
+  'macOS permissions': 'Izin macOS', 'Allow': 'Izinkan', 'Allowed': 'Diizinkan', 'Open': 'Buka',
+  'Switched on, but not Allowed here? Quit Sora and open it again.': 'Sudah dinyalakan tapi di sini belum Diizinkan? Keluar dari Sora, lalu buka lagi.',
+  'Screen & System Audio Recording': 'Rekaman Layar & Audio Sistem', 'Knows the film, video or call you are in, and records calls.': 'Mengenali film, video, atau panggilan yang kamu buka, dan merekam panggilan.', 'Records the sound of the call app.': 'Merekam suara aplikasi panggilan.',
+  'Microphone': 'Mikrofon', 'Records your voice in a call.': 'Merekam suaramu saat panggilan.',
+  'Full Disk Access': 'Akses Disk Penuh', 'Shows chats from other apps. Not in the list? Press + and choose Sora.': 'Menampilkan chat dari aplikasi lain. Tidak ada di daftar? Tekan + lalu pilih Sora.',
+  'Accessibility': 'Aksesibilitas', 'Types a dropped file’s path into Terminal.': 'Mengetik lokasi file yang kamu seret ke Terminal.',
+  'Local Network': 'Jaringan Lokal', 'Finds phones and computers for Send.': 'Menemukan HP dan komputer untuk Send.',
   'Record calls and transcribe them on this Mac.': 'Rekam panggilan dan buat transkripnya di Mac ini.',
   // General
   'Check': 'Cek', 'Check again': 'Cek lagi',
@@ -127,7 +129,14 @@ let lang = 'en';
 try { lang = localStorage.getItem(KEY) === 'id' ? 'id' : 'en'; } catch {}
 
 export const getLang = () => lang;
+// The page is written for a PC: what a Mac calls these.
+const MAC = {
+  'When the PC is not used for': 'When the Mac is not used for',
+  'Use an https:// address, or http:// only for a server on this PC.': 'Use an https:// address, or http:// only for a server on this Mac.',
+};
+const isMac = /Macintosh|Mac OS X/.test(navigator.userAgent);
 export function t(en) {
+  if (isMac && Object.hasOwn(MAC, en)) en = MAC[en];
   if (lang !== 'id' || !en) return en;
   if (Object.hasOwn(ID, en)) return ID[en];
   for (const [re, out] of PATTERNS) if (re.test(en)) return en.replace(re, out);

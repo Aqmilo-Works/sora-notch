@@ -32,6 +32,9 @@ mod lan_receive;
 mod peer;
 mod folders;
 mod quick_share;
+#[cfg(not(win))]
+#[path = "mac/airdrop.rs"]
+mod airdrop;
 mod share_cert;
 mod web_share;
 mod drag_out;
@@ -42,12 +45,24 @@ mod uninstall;
 mod desktop;
 mod update;
 mod focus;
-#[cfg_attr(win, path = "win/draw.rs")]
-#[cfg_attr(not(win), path = "mac/draw.rs")]
+// The notch and its drawing are one code on both systems; on a Mac mac/win32 stands in for what it uses of Windows, and
+// mac/shell.rs is its window.
+#[path = "win/draw.rs"]
 mod draw;
+#[cfg(not(win))]
+#[path = "mac/win32/mod.rs"]
+mod win32;
+#[cfg(not(win))]
+#[path = "mac/shell.rs"]
+mod shell;
+#[cfg(not(win))]
+#[path = "mac/hotkeys.rs"]
+mod hotkeys;
+#[cfg(not(win))]
+#[path = "mac/permissions.rs"]
+mod permissions;
 mod marks;
-#[cfg_attr(win, path = "win/notch_ui.rs")]
-#[cfg_attr(not(win), path = "mac/notch_ui.rs")]
+#[path = "win/notch_ui.rs"]
 mod notch_ui;
 mod notices;
 mod prompter;
@@ -57,7 +72,6 @@ mod sysmon;
 mod steam;
 mod place;
 mod platform;
-#[cfg(windows)]
 mod media_kind;
 pub(crate) use platform::{media_read, shell_image};
 
@@ -259,7 +273,6 @@ fn http() -> AppResult<reqwest::Client> { reqwest::Client::builder().timeout(std
 async fn weather(latitude: f64, longitude: f64) -> AppResult<serde_json::Value> {
     if !latitude.is_finite() || !longitude.is_finite() || latitude.abs() > 90.0 || longitude.abs() > 180.0 { return Err("Invalid coordinates".into()); }
     let answer: serde_json::Value = http()?.get("https://api.open-meteo.com/v1/forecast").query(&[("latitude",latitude.to_string()),("longitude",longitude.to_string()),("current","temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code".into()),("timezone","auto".into())]).send().await.map_err(err)?.error_for_status().map_err(err)?.json().await.map_err(err)?;
-    #[cfg(win)]
     notch_ui::weather_seen((latitude, longitude), &answer);
     Ok(answer)
 }
@@ -477,8 +490,10 @@ fn main() {
         .manage(Shelf(Mutex::new(Vec::new())))
         .manage(SendQueue(Mutex::new(Vec::new())))
         .manage(WindowState(Mutex::new(Placement { expanded: false, top: 0, monitor: 0 })))
-        .invoke_handler(tauri::generate_handler![notices::notify_focus_complete, notices::sync_calendar_notices, notices::notice_ready, notices::notice_finished, notices::notice_clickable, lan_receive::receive_decide, desktop::finish_panel_hide, desktop::tray_hold, desktop::timer_alert, update::app_version, update::check_update, update::apply_update, uninstall::uninstall_kind, uninstall::uninstall_sora, desktop::set_shortcut_capture, focus::sync_windows_focus, desktop::desktop_preferences, desktop::set_desktop_preferences, desktop::notch_displays, web_share::web_share_start, web_share::web_share_reset, web_share::web_share_add, web_share::web_share_open, web_share::web_share_stop, web_share::web_share_prepare, web_share::web_share_state, web_share::web_share_decide, peer::peer_state, peer::peer_enable, peer::peer_invite, peer::peer_add, peer::peer_confirm, peer::peer_remove, peer::peer_online, peer::peer_send, peer::peer_cancel, desktop::preview_notch_size, startup::startup_enabled, startup::set_startup, lan_send::send_scan, lan_send::send_lookup, lan_send::send_files, lan_send::send_file, send_list, send_add, send_remove, send_focus, convert::tray_convert, convert::tray_conversion_options, set_panel, monitors, window_visible, quit, shelf_list, send_pick, shelf_pick, shelf_remove, shelf_open, drag_out::shelf_drag, media_status, media_action, lyrics_pick, weather, city_search, place::auto_location, place::place_lookup, place::place_search,online_lyrics, file_thumbnail, media_source_icon, panes::open_settings, panes::window_close, panes::window_minimize, notch_ui::panel_ready, notch_ui::panel_close, notch_ui::panel_view, notch_ui::panel_tall, notch_ui::timer_deadline, history::app_marks, history::app_icon, history::history_list, whatsapp::wa_state, whatsapp::wa_link, whatsapp::wa_unlink, whatsapp::wa_send, whatsapp::chat_take_reply, whatsapp::chat_typing, chat_notices::notification_access_settings, history::history_set_enabled, history::history_remove, history::history_keep, history::history_set_keep, history::history_clear, board::board_list, board::board_clip_text, board::board_put_text, board::board_set_capture, board::board_keep, board::board_remove, board::board_clear, board::board_copy, board::board_image, board::board_save, board::board_share, board::board_open_link, board::board_ocr, board::board_app_icon, board_tools::board_link_preview, board_tools::board_open_terminal, desktop::take_open_tab, health::health_get, health::health_set, health::health_drank, health::health_undrank, quotes, market_search, sysmon::system_stats, steam::steam_games, steam::steam_cover, steam::steam_launch, steam::steam_running, desktop::labs_state, agents::agent_pending, agents::agent_ack, agents::agent_decide, agents::agent_open_terminal, agents::agents_state, agents::sora_exe, agents::agent_hooks, agents::agent_hooks_preview, agents::agent_hooks_set, agents::agent_capabilities, agents::agent_pipe_status, agents::agent_open_file, agent_usage::agent_usage, agent_usage::claude_login, agent_extras::agent_folders, agent_extras::agent_pick_folder, agent_extras::agent_new_session, agent_extras::agent_launchers, agent_extras::agent_drop, agent_extras::agent_sounds_folder, agent_extras::agent_recap, agent_extras::agent_recap_seen, agent_extras::agent_recap_set, agent_extras::agent_recap_save, prompter::prompter_import, prompter::prompter_pick, prompter::prompter_overlay, prompter::prompter_home, prompter::prompter_dragged, prompter::prompter_keys, meeting::meeting_scan, meeting::meeting_start, meeting::meeting_stop, meeting::meeting_pause, meeting::meeting_state, meeting::meeting_tab_open, meeting::meeting_tab_cancel, meeting::meeting_list, meeting::meeting_delete, meeting::meeting_audio, meeting::meeting_share, meeting::meeting_share_show, meeting::meeting_share_drag, meeting::meeting_share_to, meeting::meeting_rename, meeting::meeting_pick_folder, meeting::meeting_consent_seen, local_ai::ai_status, local_ai::ai_download, local_ai::ai_cancel_download, local_ai::ai_remove, local_ai::ai_transcribe, local_ai::ai_summarize, local_ai::ai_cancel, local_ai::ai_transcript, local_ai::ai_transcript_save, local_ai::ai_speaker_name, local_ai::ai_export, local_ai::ai_export_summary, local_ai::ai_copy_summary, local_ai::ai_copy, cloud_ai::cloud_speech_setup, cloud_ai::cloud_ai_get, cloud_ai::cloud_ai_set, cloud_ai::cloud_ai_key, cloud_ai::cloud_ai_models, cloud_ai::cloud_ai_resume, cloud_ai::cloud_ai_summarize])
+        .invoke_handler(tauri::generate_handler![notices::notify_focus_complete, notices::sync_calendar_notices, notices::notice_ready, notices::notice_finished, notices::notice_clickable, lan_receive::receive_decide, desktop::finish_panel_hide, desktop::tray_hold, desktop::timer_alert, update::app_version, update::check_update, update::apply_update, uninstall::uninstall_kind, uninstall::uninstall_sora, desktop::set_shortcut_capture, focus::sync_windows_focus, desktop::desktop_preferences, desktop::set_desktop_preferences, desktop::notch_displays, web_share::web_share_start, web_share::web_share_reset, web_share::web_share_add, web_share::web_share_open, web_share::web_share_stop, web_share::web_share_prepare, web_share::web_share_state, web_share::web_share_decide, peer::peer_state, peer::peer_enable, peer::peer_invite, peer::peer_add, peer::peer_confirm, peer::peer_remove, peer::peer_online, peer::peer_send, peer::peer_cancel, desktop::preview_notch_size, startup::startup_enabled, startup::set_startup, #[cfg(not(win))] airdrop::airdrop_send, lan_send::send_scan, lan_send::send_lookup, lan_send::send_files, lan_send::send_file, send_list, send_add, send_remove, send_focus, convert::tray_convert, convert::tray_conversion_options, set_panel, monitors, window_visible, quit, shelf_list, send_pick, shelf_pick, shelf_remove, shelf_open, drag_out::shelf_drag, media_status, media_action, lyrics_pick, weather, city_search, place::auto_location, place::place_lookup, place::place_search,online_lyrics, file_thumbnail, media_source_icon, panes::open_settings, panes::window_close, panes::window_minimize, notch_ui::panel_ready, notch_ui::panel_close, notch_ui::panel_view, notch_ui::panel_tall, notch_ui::timer_deadline, history::app_marks, history::app_icon, history::history_list, whatsapp::wa_state, whatsapp::wa_link, whatsapp::wa_unlink, whatsapp::wa_send, whatsapp::chat_take_reply, whatsapp::chat_typing, #[cfg(win)] chat_notices::notification_access_settings, #[cfg(not(win))] permissions::permissions_state, #[cfg(not(win))] permissions::permission_ask, history::history_set_enabled, history::history_remove, history::history_keep, history::history_set_keep, history::history_clear, board::board_list, board::board_clip_text, board::board_put_text, board::board_set_capture, board::board_keep, board::board_remove, board::board_clear, board::board_copy, board::board_image, board::board_save, board::board_share, board::board_open_link, board::board_ocr, board::board_app_icon, board_tools::board_link_preview, board_tools::board_open_terminal, desktop::take_open_tab, health::health_get, health::health_set, health::health_drank, health::health_undrank, quotes, market_search, sysmon::system_stats, steam::steam_games, steam::steam_cover, steam::steam_launch, steam::steam_running, desktop::labs_state, agents::agent_pending, agents::agent_ack, agents::agent_decide, agents::agent_open_terminal, agents::agents_state, agents::sora_exe, agents::agent_hooks, agents::agent_hooks_preview, agents::agent_hooks_set, agents::agent_capabilities, agents::agent_pipe_status, agents::agent_open_file, agent_usage::agent_usage, agent_usage::claude_login, agent_extras::agent_folders, agent_extras::agent_pick_folder, agent_extras::agent_new_session, agent_extras::agent_launchers, agent_extras::agent_drop, agent_extras::agent_sounds_folder, agent_extras::agent_recap, agent_extras::agent_recap_seen, agent_extras::agent_recap_set, agent_extras::agent_recap_save, prompter::prompter_import, prompter::prompter_pick, prompter::prompter_overlay, prompter::prompter_home, prompter::prompter_dragged, prompter::prompter_keys, meeting::meeting_scan, meeting::meeting_start, meeting::meeting_stop, meeting::meeting_pause, meeting::meeting_state, meeting::meeting_tab_open, meeting::meeting_tab_cancel, meeting::meeting_list, meeting::meeting_delete, meeting::meeting_audio, meeting::meeting_share, meeting::meeting_share_show, meeting::meeting_share_drag, meeting::meeting_share_to, meeting::meeting_rename, meeting::meeting_pick_folder, meeting::meeting_consent_seen, local_ai::ai_status, local_ai::ai_download, local_ai::ai_cancel_download, local_ai::ai_remove, local_ai::ai_transcribe, local_ai::ai_summarize, local_ai::ai_cancel, local_ai::ai_transcript, local_ai::ai_transcript_save, local_ai::ai_speaker_name, local_ai::ai_export, local_ai::ai_export_summary, local_ai::ai_copy_summary, local_ai::ai_copy, cloud_ai::cloud_speech_setup, cloud_ai::cloud_ai_get, cloud_ai::cloud_ai_set, cloud_ai::cloud_ai_key, cloud_ai::cloud_ai_models, cloud_ai::cloud_ai_resume, cloud_ai::cloud_ai_summarize])
         .setup(|app| {
+            #[cfg(not(win))]
+            permissions::start(app.handle());
             notices::start(app.handle())?;
             board::start(app.handle());
             history::start(app.handle()); chat_notices::start(app.handle());
@@ -544,7 +559,11 @@ fn main() {
         .run(|_, event| match event {
             tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
             // Chat apps get their own Windows popups back while Sora is closed.
-            tauri::RunEvent::Exit => chat_notices::restore_banners(),
+            tauri::RunEvent::Exit => {
+                chat_notices::restore_banners();
+                #[cfg(not(win))]
+                convert::engines::end_all();
+            }
             _ => {}
         });
 }

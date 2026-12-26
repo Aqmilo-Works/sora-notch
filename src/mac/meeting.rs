@@ -3,7 +3,6 @@
 //! Recording permission once); the microphone is AVAudioEngine's input (Microphone permission). Both arrive as float
 //! samples and are written as the same 48 kHz 16-bit stereo WAV as on Windows, pauses and quiet gaps handled alike.
 //! One meeting app alone is ScreenCaptureKit with a filter that includes only that app (Windows: process loopback).
-//! shortcut: macOS does not say which apps play sound, so a meeting app is found by its call window only.
 #![allow(unused_imports, unused_unsafe)]
 use super::*;
 use std::{ffi::c_void, ptr::NonNull};
@@ -15,7 +14,7 @@ use objc2_core_media::{CMBlockBuffer, CMSampleBuffer, CMTime, CMTimeFlags};
 use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol};
 use objc2_screen_capture_kit::{SCContentFilter, SCRunningApplication, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamOutput, SCStreamOutputType};
 
-/// One app alone works on every macOS Sora runs on (ScreenCaptureKit, macOS 12.3+), so this passes the build check.
+/// ScreenCaptureKit records one app alone on every macOS Sora runs on: this passes the shared build check.
 pub fn windows_build() -> u32 { u32::MAX }
 /// The meeting apps' macOS program names under the names PROVIDERS knows them by (Windows'), so the shared scan finds
 /// them (pure; tested).
@@ -33,6 +32,7 @@ pub(super) fn known_as(mac_name: &str) -> &str {
         "brave browser" => "brave.exe",
         "opera" => "opera.exe",
         "vivaldi" => "vivaldi.exe",
+        "safari" => "safari.exe",
         other => other,
     }
 }
@@ -48,7 +48,7 @@ pub(super) fn processes() -> HashMap<u32, (u32, String)> {
     }).collect()
 }
 /// Window titles per process, from the window server (the titles need the Screen Recording permission recording asks for).
-pub(super) fn window_titles() -> HashMap<u32, Vec<String>> {
+pub(crate) fn window_titles() -> HashMap<u32, Vec<String>> {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGWindowListCopyWindowInfo(option: u32, relative: u32) -> *const c_void;
@@ -85,9 +85,54 @@ pub(super) fn window_titles() -> HashMap<u32, Vec<String>> {
     }
     map
 }
-pub(super) fn active_audio_pids() -> HashSet<u32> { HashSet::new() }
-// shortcut: no tab recording on the Mac, whose recorder is not offered yet.
-pub(super) fn exe_path(_pid: u32) -> Option<PathBuf> { None }
+/// Processes playing sound now, and those listening to a microphone.
+pub(super) fn active_audio_pids() -> HashSet<u32> { audio_pids(b"piro") }
+pub(crate) fn mic_pids() -> HashSet<u32> { audio_pids(b"piri") }
+/// macOS asks for the microphone before a recording starts, not during it: the two sound tracks begin together.
+pub(super) fn ask_microphone() { crate::permissions::ask_microphone(); }
+/// From Core Audio (macOS 14.2 and later; needs no permission), each with the app it works for: Safari's sound comes from
+/// a WebKit process that is no child of Safari.
+fn audio_pids(running: &[u8; 4]) -> HashSet<u32> {
+    #[repr(C)] struct Address { selector: u32, scope: u32, element: u32 }
+    #[link(name = "CoreAudio", kind = "framework")]
+    extern "C" {
+        fn AudioObjectGetPropertyDataSize(object: u32, address: *const Address, qualifier_size: u32, qualifier: *const c_void, size: *mut u32) -> i32;
+        fn AudioObjectGetPropertyData(object: u32, address: *const Address, qualifier_size: u32, qualifier: *const c_void, size: *mut u32, data: *mut c_void) -> i32;
+    }
+    const SYSTEM: u32 = 1;
+    let at = |name: &[u8; 4]| Address { selector: u32::from_be_bytes(*name), scope: u32::from_be_bytes(*b"glob"), element: 0 };
+    let read = |object: u32, name: &[u8; 4]| {
+        let (mut value, mut size) = (0u32, 4u32);
+        (unsafe { AudioObjectGetPropertyData(object, &at(name), 0, std::ptr::null(), &mut size, (&mut value as *mut u32).cast()) } == 0).then_some(value)
+    };
+    // kAudioHardwarePropertyProcessObjectList, then of each its IsRunningOutput (or Input) and PID.
+    let (list, mut size) = (at(b"prs#"), 0u32);
+    if unsafe { AudioObjectGetPropertyDataSize(SYSTEM, &list, 0, std::ptr::null(), &mut size) } != 0 { return HashSet::new(); }
+    let mut objects = vec![0u32; size as usize / 4];
+    if unsafe { AudioObjectGetPropertyData(SYSTEM, &list, 0, std::ptr::null(), &mut size, objects.as_mut_ptr().cast()) } != 0 { return HashSet::new(); }
+    objects.truncate(size as usize / 4);
+    objects.into_iter().filter(|o| read(*o, running) == Some(1)).filter_map(|o| read(o, b"ppid")).flat_map(|pid| [pid, works_for(pid)]).collect()
+}
+/// The app a helper process works for (itself when macOS does not say): what Activity Monitor groups by. The call is not
+/// in Apple's headers, so it is looked up by name and may be missing.
+pub(crate) fn works_for(pid: u32) -> u32 {
+    static CALL: std::sync::OnceLock<Option<unsafe extern "C" fn(i32) -> i32>> = std::sync::OnceLock::new();
+    let call = CALL.get_or_init(|| unsafe {
+        let f = libc::dlsym(libc::RTLD_DEFAULT, c"responsibility_get_pid_responsible_for_pid".as_ptr());
+        (!f.is_null()).then(|| std::mem::transmute::<*mut c_void, unsafe extern "C" fn(i32) -> i32>(f))
+    });
+    call.map(|f| unsafe { f(pid as i32) }).filter(|p| *p > 0).map_or(pid, |p| p as u32)
+}
+/// The app a process belongs to ("/Applications/Google Chrome.app"), and a page opened in it.
+pub(super) fn exe_path(pid: u32) -> Option<PathBuf> {
+    let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let n = unsafe { libc::proc_pidpath(pid as i32, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    if n <= 0 { return None; }
+    app_of(Path::new(std::str::from_utf8(&buf[..n as usize]).ok()?))
+}
+/// The outermost .app around a program: a browser's helpers sit in apps inside it (pure; tested).
+fn app_of(program: &Path) -> Option<PathBuf> { program.ancestors().filter(|p| p.extension().is_some_and(|e| e == "app")).last().map(Path::to_path_buf) }
+pub(super) fn open_in(app: &Path, url: &str) -> std::io::Result<()> { std::process::Command::new("open").arg("-a").arg(app).arg(url).spawn().map(|_| ()) }
 pub(super) fn alive(pid: u32) -> bool { unsafe { libc::kill(pid as i32, 0) == 0 } }
 
 /// Float channels at `rate` as 48 kHz 16-bit stereo, and the loudest sample: mono goes to both sides, more channels keep
@@ -183,7 +228,7 @@ fn open_screen(tx: mpsc::Sender<Pcm>, only: Option<u32>) -> Result<Capture, Stri
         });
         SCShareableContent::getShareableContentWithCompletionHandler(&got);
         let raw = crx.recv_timeout(Duration::from_secs(8)).ok().flatten()
-            .ok_or("macOS did not allow Sora to record the screen's sound. Turn Sora on in System Settings > Privacy & Security > Screen & System Audio Recording, then try again.")?;
+            .ok_or("macOS did not allow Sora to record the screen's sound. Turn Sora on in System Settings > Privacy & Security > Screen & System Audio Recording. If it is on already, quit Sora and open it again.")?;
         let content: Retained<SCShareableContent> = Retained::from_raw(raw as *mut SCShareableContent).ok_or("No shareable content.")?;
         let display = content.displays().firstObject().ok_or("No display to record from.")?;
         let apps = content.applications();
@@ -225,6 +270,8 @@ fn open_screen(tx: mpsc::Sender<Pcm>, only: Option<u32>) -> Result<Capture, Stri
 }
 /// The default microphone.
 fn open_mic(tx: mpsc::Sender<Pcm>) -> Result<Capture, String> {
+    // Without the permission macOS gives silence, not an error.
+    if !crate::permissions::ask_microphone() { return Err("macOS did not allow Sora to use the microphone. Turn Sora on in System Settings > Privacy & Security > Microphone.".into()); }
     unsafe {
         let engine = AVAudioEngine::new();
         let input = engine.inputNode();
@@ -241,7 +288,7 @@ fn open_mic(tx: mpsc::Sender<Pcm>) -> Result<Capture, String> {
         });
         input.installTapOnBus_bufferSize_format_block(0, 4800, Some(&format), RcBlock::as_ptr(&tap));
         engine.prepare();
-        engine.startAndReturnError().map_err(|_| "macOS did not allow Sora to use the microphone. Turn Sora on in System Settings > Privacy & Security > Microphone.".to_string())?;
+        engine.startAndReturnError().map_err(|e| format!("The microphone did not start: {}", e.localizedDescription()))?;
         Ok(Capture::Mic(engine, tap))
     }
 }
@@ -314,6 +361,9 @@ mod mac_tests {
     #[test]
     fn mac_apps_take_their_windows_names() {
         assert_eq!((super::known_as("zoom.us"), super::known_as("google chrome"), super::known_as("msteams"), super::known_as("finder")), ("zoom.exe", "chrome.exe", "ms-teams.exe", "finder"));
+        let helper = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper";
+        assert_eq!(super::app_of(super::Path::new(helper)).unwrap(), super::Path::new("/Applications/Google Chrome.app"));
+        assert!(super::app_of(super::Path::new("/usr/bin/ssh")).is_none());
     }
     #[test]
     fn floats_become_48k_stereo() {

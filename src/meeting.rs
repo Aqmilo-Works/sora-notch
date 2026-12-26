@@ -49,7 +49,7 @@ const BLOCK: u32 = (CHANNELS as u32) * (BITS as u32) / 8;
 
 // ---------------------------------------------------------------- meeting apps
 /// (exe, name, words in a window title that mean a call is on screen, is a browser)
-const PROVIDERS: [(&str, &str, &[&str], bool); 14] = [
+const PROVIDERS: [(&str, &str, &[&str], bool); 15] = [
     ("zoom.exe", "Zoom", &["zoom meeting", "zoom webinar", "meeting controls"], false),
     ("ms-teams.exe", "Microsoft Teams", &["meeting", "call with", "| call", "huddle"], false),
     ("teams.exe", "Microsoft Teams", &["meeting", "call with", "| call"], false),
@@ -64,6 +64,8 @@ const PROVIDERS: [(&str, &str, &[&str], bool); 14] = [
     ("brave.exe", "Brave", &["meet.google.com", "google meet", "meet -", "| microsoft teams", "zoom meeting"], true),
     ("opera.exe", "Opera", &["meet.google.com", "google meet", "meet -", "| microsoft teams"], true),
     ("vivaldi.exe", "Vivaldi", &["meet.google.com", "google meet", "meet -", "| microsoft teams"], true),
+    // macOS only (mac/meeting.rs names it).
+    ("safari.exe", "Safari", &["meet.google.com", "google meet", "meet -", "| microsoft teams", "zoom meeting", "webex"], true),
 ];
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -78,7 +80,9 @@ pub struct Candidate {
 #[derive(Default, Clone, Debug)]
 pub struct Signals { pub running: bool, pub call_window: Option<String>, pub any_window: Option<String>, pub audio_active: bool,
     /// `call_window` matched only a common word (`WEAK_WORDS`).
-    pub weak: bool }
+    pub weak: bool,
+    /// It listens to the microphone now (macOS tells this; always false on Windows).
+    pub mic: bool }
 /// Words that also show up in titles outside a call ("Meeting notes", Webex's own window).
 const WEAK_WORDS: [&str; 2] = ["meeting", "webex"];
 /// The window title that suggests a call, and whether only a common word says so; a clear title wins (pure; tested).
@@ -93,16 +97,18 @@ fn call_title<'a>(titles: impl Iterator<Item=&'a String>, words: &[&str]) -> (Op
     (weak, only_weak)
 }
 /// Which apps the page offers: a desktop app with a window or sound, so it can be chosen even when Sora sees no call;
-/// a browser only with a meeting page open (pure; tested).
-fn listed(browser: bool, s: &Signals) -> bool { if browser { s.call_window.is_some() } else { s.any_window.is_some() || s.audio_active } }
+/// a browser only with a meeting page open, or listening to the microphone (pure; tested).
+fn listed(browser: bool, s: &Signals) -> bool { s.mic || if browser { s.call_window.is_some() } else { s.any_window.is_some() || s.audio_active } }
 /// Weights: a known app running is weak (1), and so is a title with only a common word; a window that shows a call is
 /// medium (2); the app playing sound right now
-/// is medium (2). Microphone use is not counted: people stay muted for whole meetings. Pure; tested.
+/// is medium (2), and so is listening to the microphone. Not listening says nothing: people stay muted for whole meetings.
+/// Pure; tested.
 pub fn score(s: &Signals) -> (u32, &'static str, Vec<String>) {
     let mut n = 0; let mut why = vec![];
     if s.running { n += 1; why.push("App is running".to_string()); }
     if let Some(t) = &s.call_window { n += if s.weak { 1 } else { 2 }; why.push(format!("{}: {}", if s.weak { "Window" } else { "Call window" }, short(t, 60))); }
     if s.audio_active { n += 2; why.push("Playing sound now".to_string()); }
+    if s.mic { n += 2; why.push("Using the microphone now".to_string()); }
     let c = if n >= 5 { "high" } else if n >= 3 { "medium" } else { "low" };
     (n, c, why)
 }
@@ -135,7 +141,7 @@ fn in_tree(procs: &HashMap<u32, (u32, String)>, pid: u32, root: u32) -> bool {
 pub fn scan() -> Vec<Candidate> {
     let procs = processes();
     let titles = window_titles();
-    let audio = active_audio_pids();
+    let (audio, mic) = (active_audio_pids(), mic_pids());
     let mut seen = HashSet::new();
     let mut out = vec![];
     for (&pid, (_, exe)) in &procs {
@@ -145,7 +151,7 @@ pub fn scan() -> Vec<Candidate> {
         let tree: Vec<u32> = procs.keys().copied().filter(|p| in_tree(&procs, *p, root)).collect();
         let all_titles: Vec<&String> = tree.iter().filter_map(|p| titles.get(p)).flatten().collect();
         let (call, weak) = call_title(all_titles.iter().copied(), words);
-        let sig = Signals { running: true, any_window: all_titles.first().map(|t| t.to_string()), call_window: call.clone(), weak, audio_active: tree.iter().any(|p| audio.contains(p)) };
+        let sig = Signals { running: true, any_window: all_titles.first().map(|t| t.to_string()), call_window: call.clone(), weak, audio_active: tree.iter().any(|p| audio.contains(p)), mic: tree.iter().any(|p| mic.contains(p)) };
         if !listed(browser, &sig) { continue; }
         let (n, c, why) = score(&sig);
         let title = call.or(sig.any_window).unwrap_or_else(|| name.to_string());
@@ -171,7 +177,6 @@ pub fn wav_header(data_bytes: u32, rate: u32, channels: u16, bits: u16) -> [u8; 
 const CHUNK_BYTES: u64 = RATE as u64 * BLOCK as u64 * 600;
 pub struct WavWriter { file: File, part: PathBuf, path: PathBuf, pub bytes: u64, current_bytes: u64, index: usize, last_fix: Instant }
 // Read a completed 20-second span from the recorder's append-only PCM, without touching its writer.
-#[cfg(win)]
 pub(crate) fn live_window(wav: &Path, seconds: u64, out: &Path) -> std::io::Result<bool> {
     use std::io::Read;
     let start = seconds * u64::from(RATE) * u64::from(BLOCK);
@@ -188,7 +193,6 @@ pub(crate) fn live_window(wav: &Path, seconds: u64, out: &Path) -> std::io::Resu
     dest.write_all(&wav_header(size, RATE, CHANNELS, BITS))?;
     Ok(std::io::copy(&mut src.take(u64::from(size)), &mut dest)? == u64::from(size))
 }
-#[cfg(win)]
 pub(crate) fn live_mic_window(wav:&Path,seconds:u64,out:&Path)->std::io::Result<bool>{
     if !wav.is_file(){return live_window(wav,seconds,out)}
     // A disconnected microphone may already be finalized while the meeting track keeps growing.
@@ -617,12 +621,13 @@ pub async fn meeting_start(app: AppHandle, req: StartRequest) -> Result<Value, S
             if c.browser { service = service_in(&c.title); }
             Source::Process(req.pid)
         }
-        "system" => { if !req.broad_ok { return Err("Recording all PC audio needs your confirmation.".into()); } Source::System }
+        "system" => { if !req.broad_ok { return Err(format!("Recording all {} audio needs your confirmation.", crate::platform::MACHINE)); } Source::System }
         _ => return Err("Unknown recording mode.".into()),
     };
+    if req.mic { tauri::async_runtime::spawn_blocking(ask_microphone).await.map_err(|e| e.to_string())?; }
     cancel_pending();
     // A meeting in a browser is named by its service (Google Meet), so it gets that logo; else the browser's name.
-    let provider = if req.mode == "system" { "All PC audio".to_string() } else { service.map_or_else(|| req.provider.clone(), str::to_string) };
+    let provider = if req.mode == "system" { format!("All {} audio", crate::platform::MACHINE) } else { service.map_or_else(|| req.provider.clone(), str::to_string) };
     begin(&app, Input::Os(source), &req.mode, &req.title, provider, req.mic)?;
     Ok(state_json())
 }
@@ -638,6 +643,7 @@ pub async fn meeting_tab_open(app: AppHandle, pid: u32, mic: bool) -> Result<Val
     let c = found.into_iter().find(|c| c.pid == pid && c.browser).ok_or("That meeting is gone. Scan again.")?;
     if !TAB_BROWSERS.contains(&c.exe.as_str()) { return Err("This browser cannot share a tab's sound.".into()); }
     let program = exe_path(pid).ok_or("Could not find that browser.")?;
+    if mic { tauri::async_runtime::spawn_blocking(ask_microphone).await.map_err(|e| e.to_string())?; }
     let (server, url) = tab::bind()?;
     cancel_pending();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -658,7 +664,7 @@ pub async fn meeting_tab_open(app: AppHandle, pid: u32, mic: bool) -> Result<Val
         clear();
         let _ = app.emit("meeting-state", state_json());
     });
-    if std::process::Command::new(program).arg(&url).spawn().is_err() { cancel_pending(); return Err("Could not open the browser.".into()); }
+    if open_in(&program, &url).is_err() { cancel_pending(); return Err("Could not open the browser.".into()); }
     Ok(state_json())
 }
 #[tauri::command]
@@ -739,7 +745,6 @@ fn begin(app: &AppHandle, input: Input, mode: &str, title: &str, provider: Strin
                     Ok(session)
                 }));
             }
-            #[cfg(win)]
             MeetingAi::Local | MeetingAi::LocalCloud(_) => { thread::spawn(move || crate::local_ai::live_transcript(&app,&id,&path,mic,&caption,|| live.stop.load(Ordering::SeqCst))); }
             _ => {}
         }
@@ -1006,7 +1011,7 @@ mod tests {
         assert_eq!(auto_pick(&[]), None);
         // A title with only a common word is a weak sign: never sure enough to be picked by itself.
         let titles = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let seen = |exe: &str, t: &[&str], audio: bool| { let t = titles(t); let p = PROVIDERS.iter().find(|p| p.0 == exe).unwrap(); let (call_window, weak) = call_title(t.iter(), p.2); Signals { running: true, any_window: t.first().cloned(), call_window, weak, audio_active: audio } };
+        let seen = |exe: &str, t: &[&str], audio: bool| { let t = titles(t); let p = PROVIDERS.iter().find(|p| p.0 == exe).unwrap(); let (call_window, weak) = call_title(t.iter(), p.2); Signals { running: true, any_window: t.first().cloned(), call_window, weak, audio_active: audio, mic: false } };
         assert_eq!(score(&seen("webexhost.exe", &["Webex"], false)).1, "low", "the app's own window is no call");
         assert_eq!(score(&seen("webexhost.exe", &["Webex"], true)).1, "medium");
         assert_eq!(score(&seen("ms-teams.exe", &["Meeting notes"], true)).1, "medium");
@@ -1019,6 +1024,9 @@ mod tests {
         assert!(!listed(false, &Signals { running: true, ..Default::default() }), "tray only, silent");
         assert!(!listed(true, &seen("chrome.exe", &["YouTube"], true)));
         assert!(listed(true, &seen("chrome.exe", &["Meet - Weekly"], false)));
+        // A Mac without the Screen Recording permission shows no titles: a browser that listens and plays sound is in a call.
+        let call = Signals { mic: true, ..seen("chrome.exe", &[], true) };
+        assert!(listed(true, &call) && score(&call).1 == "high" && score(&Signals { audio_active: false, ..call }).1 == "medium");
     }
     #[test]
     fn the_tree_root_is_the_topmost_same_app() {
@@ -1058,7 +1066,7 @@ mod tests {
         assert!(!crashed.exists());
     }
     #[test]
-    #[cfg_attr(not(win), ignore = "needs the bundled engines, which are Windows programs for now")]
+    #[cfg(win)]
     fn the_gpu_library_unpacks_from_sora_itself() {
         let dir = tempfile::tempdir().unwrap();
         let (marker, locks) = crate::convert::engines::Engine::WhisperGpu.prepare(dir.path()).unwrap();
@@ -1072,7 +1080,7 @@ mod tests {
         drop(again);
     }
     #[test]
-    #[cfg_attr(not(win), ignore = "needs the bundled engines, which are Windows programs for now")]
+    #[cfg_attr(not(has_ffmpeg), ignore = "needs the FFmpeg tools/mac-ci/engines.sh builds")]
     fn a_finished_recording_shrinks_to_opus_and_the_wav_goes() {
         let dir = tempfile::tempdir().unwrap();
         let (ffmpeg, _locks) = crate::convert::engines::Engine::Ffmpeg.prepare(&dir.path().join("cache")).unwrap();

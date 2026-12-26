@@ -1,5 +1,6 @@
 import {glyph,paintIcons} from './tool-icons.js';
 import {createContacts} from './peer.js';
+import {MACHINE} from './logic.js';
 const $=id=>document.getElementById(id);
 export function bytes(n){
   if(n<1024)return n+' B';
@@ -11,8 +12,11 @@ export function createSend(invoke,pick,hold=()=>{}){
   const root=$('send'),sheet=$('send-sheet'),chosen=new Set(),peers=new Map(),art=new Map();
   // LocalSend (any phone with the app), Quick Share (Android, built in); remembered between sessions.
   const saved=(()=>{try{return localStorage.getItem('send-method')}catch{return null}})();
-  let method=['quickshare','browser','contact'].find(m=>m===saved)||'localsend';
-  const LABEL={localsend:'LocalSend',quickshare:'Quick Share',browser:'QR Code',contact:'Contact'};
+  // AirDrop (iPhone, iPad, another Mac) is macOS's own, so only a Mac has it, first in the list; nothing to install on the phone.
+  const AIR=MACHINE==='Mac';
+  let method=['airdrop','localsend','quickshare','browser','contact'].find(m=>m===saved&&(AIR||m!=='airdrop'))||(AIR?'airdrop':'localsend');
+  const LABEL={airdrop:'AirDrop',localsend:'LocalSend',quickshare:'Quick Share',browser:'QR Code',contact:'Contact'};
+  if(AIR){const b=document.createElement('button');b.type='button';b.setAttribute('role','option');b.dataset.method='airdrop';b.textContent=LABEL.airdrop;$('method-menu').prepend(b)}
   // QR Code: this PC sends (needs files first) or receives from a phone (the arrow works at once); remembered.
   const role='receiver';
   // Which way of sending found this device.
@@ -41,6 +45,8 @@ export function createSend(invoke,pick,hold=()=>{}){
     $('send-size').textContent=n?(n===1&&list[0].directory?inside(list[0])+' · ':'')+bytes(list.reduce((v,f)=>v+f.size,0))+' total':rx?'Or add files to share too':'Add files or drop them here';
     $('send-alias').textContent=browser?'Any phone or computer':peer?peer.alias:'Choose device';
     $('send-address').textContent=browser?(sharing?'Sharing now':'Scan to connect'):peer?(peer.model||peer.address.split(':')[0]):'Same Wi-Fi';
+    const air=method==='airdrop';
+    if(air){$('send-alias').textContent='iPhone, iPad or Mac';$('send-address').textContent='Pick it in the AirDrop window'}
     $('send-via').textContent=browser?'QR Code':LABEL[peer?way(peer):method==='contact'?'localsend':method];
     const friend=viaContact()?contacts.current():null;
     if(viaContact()){
@@ -50,7 +56,7 @@ export function createSend(invoke,pick,hold=()=>{}){
     const kind=viaContact()?'laptop':peer?.kind==='tablet'?'tablet':peer?.kind==='laptop'?'laptop':'phone',icon=root.querySelector('#send-peer .peer-icon');
     if(icon.dataset.kind!==kind){icon.dataset.kind=kind;icon.replaceChildren(glyph(kind))}
     $('send-go').setAttribute('aria-label',rx?'Receive files':n>1?'Send '+n+' files':'Send file');
-    const can=viaContact()?!!n&&!!friend&&friend.online===true:!!n&&!!peer;root.classList.toggle('ready',(browser?(role==='receiver'||!!n||sharing):can)&&!sending);root.classList.toggle('sending',sending);
+    const can=viaContact()?!!n&&!!friend&&friend.online===true:!!n&&(air||!!peer);root.classList.toggle('ready',(browser?(role==='receiver'||!!n||sharing):can)&&!sending);root.classList.toggle('sending',sending);
     $('send-go').disabled=sending||starting||fetching()||(browser?!(role==='receiver'||n||sharing):!can);
     $('peer-cancel').hidden=!(sending&&viaContact());
     $('send-source').disabled=sending;$('send-peer').disabled=sending&&!viaContact();$('send-pick').disabled=sending||picking;{const c=document.getElementById('send-pick-center');if(c)c.disabled=sending||picking}
@@ -105,6 +111,8 @@ export function createSend(invoke,pick,hold=()=>{}){
     const browser=method==='browser';
     if(browser){list.replaceChildren();const art=document.createElement('div');art.className='qr-art';art.innerHTML=QR_ART;list.append(art);return}
     const shown=[...peers.values()].filter(p=>way(p)===method);
+    // AirDrop looks around in its own window: here only what happens next.
+    list.querySelector(':scope>.air-hint')?.remove();
     // The radar (its rings and Sora's face) is made once and kept; a redraw (Scan, a result) only redraws the bubbles,
     // so the rings never restart or blink. Their delays come from a shared clock, in case the radar is made again.
     let radar=list.querySelector(':scope>.radar');
@@ -116,9 +124,9 @@ export function createSend(invoke,pick,hold=()=>{}){
       const face=document.createElement('div');face.className='radar-me';face.innerHTML='<i></i><i></i>';radar.append(face);
       list.append(radar);
     }
-    radar.className='radar'+(searching?' scanning':'');
+    radar.className='radar'+(searching?' scanning':'')+(method==='airdrop'?' still':'');
     const me=radar.querySelector('.radar-me');me.classList.remove('blink');
-    if(browser)return;
+    if(method==='airdrop'){const p=document.createElement('p');p.className='air-hint';p.textContent='Press the arrow and macOS shows who is nearby.';list.append(p);return}
     const w=radar.clientWidth||560,rx=w/2-34;
     const taken=new Set(),extra={n:0};let fresh=0;
     for(const p of shown){
@@ -175,7 +183,7 @@ export function createSend(invoke,pick,hold=()=>{}){
   }
   let lastScan={method:'',at:0};
   // The look that happens by itself: skipped when the same way was searched a moment ago.
-  const autoScan=()=>{if(method==='browser'||method==='contact'||(lastScan.method===method&&Date.now()-lastScan.at<15000))return;discover('')};
+  const autoScan=()=>{if(method==='browser'||method==='contact'||method==='airdrop'||(lastScan.method===method&&Date.now()-lastScan.at<15000))return;discover('')};
   async function discover(ip){
     if(fetching())return;const asked0=method;if(!ip)lastScan={method:asked0,at:Date.now()};searching=true;$('send-scan').disabled=$('send-connect').disabled=true;if(!ip)$('send-scan').textContent='Scanning…';$('send-ip-error').textContent='';if(!ip&&view==='devices')deviceRows();
     try{
@@ -192,7 +200,7 @@ export function createSend(invoke,pick,hold=()=>{}){
     $('notch')?.classList.toggle('method-contact',m==='contact');
     $('method-name').textContent=LABEL[m];
     for(const b of $('method-menu').children)b.setAttribute('aria-selected',String(b.dataset.method===m));closeMethodMenu();
-    $('send-manual').hidden=m!=='localsend';$('send-scan').hidden=m==='browser'||m==='contact';setIp(false);
+    $('send-manual').hidden=m!=='localsend';$('send-scan').hidden=m==='browser'||m==='contact'||m==='airdrop';setIp(false);
     if(m==='contact')contacts.refresh().then(()=>contacts.check(contacts.current()?.id));
     if(device&&way(peers.get(device))!==m)device='';
     $('send-pin').hidden=true;
@@ -319,6 +327,7 @@ export function createSend(invoke,pick,hold=()=>{}){
   $('send-go').onclick=async()=>{
     if(method==='browser')return startShare();
     if(viaContact())return sendToContact();
+    if(method==='airdrop')return sendAir();
     const paths=files.filter(f=>chosen.has(f.path)).map(f=>f.path);if(sending||!paths.length||!peers.has(device))return;
     clearTimeout(doneTimer);root.classList.remove('done');sending=true;hold(true);summary();note('Waiting…');root.classList.add('noted');progress(0,0);
     try{const r=await invoke('send_files',{device,paths,pin:$('send-pin').value});r.completed.forEach(p=>chosen.delete(p));
@@ -334,6 +343,18 @@ export function createSend(invoke,pick,hold=()=>{}){
       doneTimer=setTimeout(()=>{root.classList.remove('done');if(!$('send-note').classList.contains('error'))root.classList.remove('noted')},2600);
       summary()}
   };
+  // AirDrop: macOS's window takes over; its end comes as an event (none of it holds Send up meanwhile).
+  async function sendAir(){
+    const paths=files.filter(f=>chosen.has(f.path)).map(f=>f.path);if(sending||!paths.length)return;
+    try{await invoke('airdrop_send',{paths});root.classList.add('noted');note('Choose who gets it in the AirDrop window')}catch(e){note(String(e),true)}
+  }
+  window.__TAURI__?.event.listen('airdrop',async({payload:p})=>{
+    if(p.error)return note(p.error,true);
+    note('');if(!p.sent)return;
+    p.paths.forEach(f=>chosen.delete(f));setFiles(await invoke('send_remove',{paths:p.paths}).catch(()=>files));
+    clearTimeout(doneTimer);root.classList.add('done','noted');note('Sent '+p.paths.length+(p.paths.length===1?' file':' files'));root.classList.add('noted');
+    doneTimer=setTimeout(()=>root.classList.remove('done','noted'),2600);
+  });
   // Speed and time left, from the progress reports of this transfer.
   let pace=null;
   const left=s=>s>=3600?Math.round(s/360)/10+' h':s>=60?Math.ceil(s/60)+' min':Math.max(1,Math.ceil(s))+' s';
@@ -382,7 +403,7 @@ export function createSend(invoke,pick,hold=()=>{}){
   window.__TAURI__?.event.listen('send-updated',({payload})=>{initialized=true;const before=new Set(files.map(f=>f.path));setFiles(payload||[]);for(const f of files)if(!before.has(f.path))chosen.add(f.path);summary()});
   return {
     // What the (i) in the header says about the way picked now.
-    help(){return method==='contact'?'Send to another Sora over the internet. Both must be on; the other side accepts or declines.':method==='browser'?'Scan the QR code with a phone to send the files you picked, or to send files from the phone to this PC.':method==='quickshare'?'Open Quick Share on Android and set it to Everyone.':'Open LocalSend on your phone.'},
+    help(){return method==='airdrop'?'Pick files, press the arrow, then choose the device. On the iPhone, AirDrop must be on. What others send you lands in Downloads.':method==='contact'?'Send to another Sora over the internet. Both must be on; the other side accepts or declines.':method==='browser'?`Scan the QR code with a phone to send the files you picked, or to send files from the phone to this ${MACHINE}.`:method==='quickshare'?'Open Quick Share on Android and set it to Everyone.':'Open LocalSend on your phone.'},
     // Files handed over from the Tray: added to Send and selected.
     async add(paths){initialized=true;setFiles(await invoke('send_add',{paths})||[]);for(const p of paths)if(files.some(f=>f.path===p))chosen.add(p);summary()},
     // Another tab was picked while Sora Contact was open: put its card away without touching the new tab's height.

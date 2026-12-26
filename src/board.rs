@@ -166,7 +166,7 @@ pub async fn board_ocr(id: String) -> AppResult<Vec<OcrLine>> {
     let (png, _) = files(&id).ok_or("No picture.")?;
     tauri::async_runtime::spawn_blocking(move || {
         let img = image::open(png).map_err(err)?;
-        ocr_lines(&img).ok_or_else(|| "Windows has no text recognition for your language. Add one in Settings > Time & language > Language.".into())
+        ocr_lines(&img).ok_or_else(|| if cfg!(win) { "Windows has no text recognition for your language. Add one in Settings > Time & language > Language.".into() } else { "macOS could not read this picture.".into() })
     }).await.map_err(err)?
 }
 fn set_ocr(id: &str, text: String) {

@@ -14,7 +14,7 @@ pub struct Peer { id:String, alias:String, model:String, address:String, protoco
 pub struct Network { peers:Mutex<BTreeMap<String,Peer>>, busy:tokio::sync::Mutex<()>, cert:Vec<u8>, key:Vec<u8>, id:String }
 fn identity(app:&tauri::AppHandle,port:u16)->Value{
     let id=app.state::<Network>().id.clone();
-    json!({"alias":format!("Sora · {}",std::env::var("COMPUTERNAME").unwrap_or_else(|_|"PC".into())),"version":"2.1","deviceModel":"Sora","deviceType":"desktop","fingerprint":id,"port":port,"protocol":"http","download":false})
+    json!({"alias":format!("Sora · {}",crate::platform::computer_name()),"version":"2.1","deviceModel":"Sora","deviceType":"desktop","fingerprint":id,"port":port,"protocol":"http","download":false})
 }
 impl Network {pub fn new()->AppResult<Self>{
     let ident=rcgen::generate_simple_self_signed(vec!["Sora".to_owned()]).map_err(err)?;
@@ -43,6 +43,11 @@ fn remember(net:&Network,peers:&[Peer])->AppResult<()>{
     if saved.len()+peers.len()>192{saved.clear()}
     for p in peers{saved.insert(p.id.clone(),p.clone());}Ok(())
 }
+/// Lets this socket and the receiver's (lan_receive.rs) both hear the group's port; macOS wants that said twice.
+pub(crate) fn share_port(s:&socket2::Socket)->std::io::Result<()>{s.set_reuse_address(true)?;#[cfg(not(win))]s.set_reuse_port(true)?;Ok(())}
+/// macOS drops what an app sends to the network until you allow it, with an error that says something else.
+#[cfg(win)]const OFFLINE:&str="No active LAN interface. Connect to Wi-Fi or enter the phone IP.";
+#[cfg(not(win))]const OFFLINE:&str="Sora cannot reach your network. Connect to Wi-Fi, then allow Sora in System Settings > Privacy & Security > Local Network.";
 fn discover(mut me:Value,interfaces:Vec<Ipv4Addr>,multicast_port:u16)->AppResult<Vec<Peer>>{
     let listener=TcpListener::bind((Ipv4Addr::UNSPECIFIED,0)).map_err(err)?;
     let port=listener.local_addr().map_err(err)?.port();
@@ -52,7 +57,7 @@ fn discover(mut me:Value,interfaces:Vec<Ipv4Addr>,multicast_port:u16)->AppResult
     let mut reply=me.clone();reply.as_object_mut().unwrap().remove("announce");
     let mut udp=None;
     let multicast=socket2::Socket::new(socket2::Domain::IPV4,socket2::Type::DGRAM,None).map_err(err)?;
-    multicast.set_reuse_address(true).map_err(err)?;
+    share_port(&multicast).map_err(err)?;
     if multicast.bind(&SocketAddr::from((Ipv4Addr::UNSPECIFIED,multicast_port)).into()).is_ok(){
         multicast.set_nonblocking(true).map_err(err)?;udp=Some(UdpSocket::from(multicast));
     }
@@ -62,7 +67,7 @@ fn discover(mut me:Value,interfaces:Vec<Ipv4Addr>,multicast_port:u16)->AppResult
         if let Ok(s)=UdpSocket::bind((ip,0)){let s=socket2::Socket::from(s);let _=s.set_multicast_if_v4(&ip);let _=s.set_multicast_loop_v4(ip.is_loopback());
             sent|=s.send_to(&packet,&SocketAddr::from((GROUP,multicast_port)).into()).is_ok();}
     }
-    if !sent{return Err("No active LAN interface. Connect to Wi-Fi or enter the phone IP.".into())}
+    if !sent{return Err(OFFLINE.into())}
     let mut devices=BTreeMap::new();let start=Instant::now();let mut buf=[0;8192];
     while start.elapsed()<Duration::from_millis(2400)&&devices.len()<64{
         if let Some(s)=&udp{for _ in 0..16{let Ok((n,SocketAddr::V4(addr)))=s.recv_from(&mut buf)else{break};
@@ -213,7 +218,7 @@ async fn quick_share(window:tauri::WebviewWindow,peer:&Peer,parts:Vec<crate::fol
         items.push(crate::quick_share::Item{path,name,size:part.size});
     }
     let addr:SocketAddr=peer.address.parse().map_err(err)?;
-    let (count,me)=(items.len(),format!("Sora · {}",std::env::var("COMPUTERNAME").unwrap_or_else(|_|"PC".into())));
+    let (count,me)=(items.len(),format!("Sora · {}",crate::platform::computer_name()));
     let out=tauri::async_runtime::spawn_blocking(move||crate::quick_share::send(addr,&me,items,|e|match e{
         crate::quick_share::Event::Code(code)=>{let _=window.emit("send-code",code);}
         crate::quick_share::Event::Progress{index,name,sent,total}=>{let _=window.emit("send-progress",json!({"index":index,"files":count,"name":name,"sent":sent,"total":total}));}
@@ -235,7 +240,7 @@ mod tests{
         use std::io::Write;
         let ip=Ipv4Addr::LOCALHOST;
         let s=socket2::Socket::new(socket2::Domain::IPV4,socket2::Type::DGRAM,None).unwrap();
-        s.set_reuse_address(true).unwrap();s.bind(&SocketAddr::from((Ipv4Addr::UNSPECIFIED,0)).into()).unwrap();
+        share_port(&s).unwrap();s.bind(&SocketAddr::from((Ipv4Addr::UNSPECIFIED,0)).into()).unwrap();
         let recv=UdpSocket::from(s);let port=recv.local_addr().unwrap().port();
         recv.join_multicast_v4(&GROUP,&ip).unwrap();recv.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
         let phone=std::thread::spawn(move||{
@@ -248,5 +253,14 @@ mod tests{
         });
         let list=discover(json!({"fingerprint":"test-sora","version":"2.1","protocol":"http"}),vec![ip],port).unwrap();phone.join().unwrap();
         assert_eq!(list.len(),1);assert_eq!(list[0].alias,"Loopback phone");assert_eq!(list[0].address,"127.0.0.1:53317");
+    }
+    /// The receiver holds the port all the time: looking for devices must hear the group beside it.
+    #[test]
+    fn looking_and_receiving_share_the_port(){
+        let open=|port|{let s=socket2::Socket::new(socket2::Domain::IPV4,socket2::Type::DGRAM,None).unwrap();share_port(&s).unwrap();s.bind(&SocketAddr::from((Ipv4Addr::UNSPECIFIED,port)).into()).unwrap();let s=UdpSocket::from(s);s.join_multicast_v4(&GROUP,&Ipv4Addr::LOCALHOST).unwrap();s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();s};
+        let first=open(0);let port=first.local_addr().unwrap().port();let second=open(port);
+        let out=socket2::Socket::from(UdpSocket::bind((Ipv4Addr::LOCALHOST,0)).unwrap());out.set_multicast_if_v4(&Ipv4Addr::LOCALHOST).unwrap();out.set_multicast_loop_v4(true).unwrap();
+        out.send_to(b"sora",&SocketAddr::from((GROUP,port)).into()).unwrap();
+        for s in [first,second]{let mut b=[0;8];assert_eq!(s.recv(&mut b).unwrap(),4);}
     }
 }

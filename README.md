@@ -1,112 +1,114 @@
 <div align="center">
 
-<img src="icons/icon.png" width="96" alt="Sora Notch icon">
+<img src="icons/icon.png" width="88" alt="Sora Notch icon">
 
 # Sora Notch
 
-**A friendly notch for Windows and macOS: weather, music, files and more.**
-
-A little black notch with a face lives at the top of your screen. Click it and it opens into a panel with everything you reach for during the day.
-
-![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
-![macOS 12+](https://img.shields.io/badge/macOS-12%2B-000000?logo=apple&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-Tauri%202-000000?logo=rust&logoColor=white)
-![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
+A friendly notch for Windows and macOS: weather, music, files and more.
 
 <a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.2.2/SoraNotch-1.2.2-x64.msi"><img src="docs/download/windows.png" alt="Download for Windows (.msi)" height="44"></a>
 <a href="https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Download from the Microsoft Store" height="44"></a>
 <a href="https://github.com/Aqmilo-Works/sora-notch/releases/download/v1.2.2/SoraNotch-1.0.0-macOS.dmg"><img src="docs/download/macos.png" alt="Download for macOS (.dmg)" height="44"></a>
 
-<sub>Portable Windows .exe and source code: <a href="https://github.com/Aqmilo-Works/sora-notch/releases/latest">all downloads</a></sub>
+<sub>Windows 10/11 · macOS 12+ · [Portable .exe and source](https://github.com/Aqmilo-Works/sora-notch/releases/latest) · [soranotch.com](https://soranotch.com)</sub>
 
-<img src="docs/banner.png" alt="Sora Notch with the Home panel open: weather, week calendar and focus timer" width="100%">
+<img src="docs/screens/home.jpg" alt="Sora Notch open on Home: weather, calendar and focus timer" width="100%">
 
 </div>
 
-## Preview
-
-<table>
-<tr>
-<td width="50%"><img src="docs/preview/home.png" alt="Home: weather, calendar and focus timer"></td>
-<td width="50%"><img src="docs/preview/music.png" alt="Music: now playing with synced lyrics"></td>
-</tr>
-<tr>
-<td><img src="docs/preview/shelf.png" alt="Tray: files kept close"></td>
-<td><img src="docs/preview/send.png" alt="Send: files to your phone over Wi-Fi"></td>
-</tr>
-<tr>
-<td><img src="docs/preview/board.png" alt="Board: everything you copy"></td>
-<td><img src="docs/preview/agents.png" alt="AI Agent: coding agents at work"></td>
-</tr>
-</table>
-
-### Beta
-
-Chat and the meeting recorder are in this GitHub version on Windows, still in beta.
-
-<table>
-<tr>
-<td width="50%"><img src="docs/preview/history.png" alt="Chat: WhatsApp and Discord in the notch"></td>
-<td width="50%"><img src="docs/preview/meeting.png" alt="Meeting: record a call"></td>
-</tr>
-</table>
-
 ## Features
 
-- **A notch with a face.** A small notch at the top of your screen with a mascot that wakes up, blinks and sways to your music.
-- **Home.** Widgets you choose: weather, a week calendar, to-dos, alarms, a focus timer, now playing, market prices, a live system monitor (CPU, GPU, memory, disk, network), screen time, a water reminder and prayer times.
-- **Music.** Now playing from any media app (Spotify, browsers, players), with controls and synced lyrics. Japanese, Korean and Chinese lyrics can switch to romanization.
-- **Tray.** Drag files onto the notch to keep them close, drag them out again when you need them. Right-click a file to convert it (images, video, audio, documents) or send it.
-- **Send.** Send files to your phone over Wi-Fi with LocalSend, with Quick Share on Android, or to an iPhone or Mac through a QR code and a 6-digit code, with no app needed. Nearby devices appear on a small radar. Phones and PCs with LocalSend, and Android phones with Quick Share, can also send files to Sora: a notice under the notch asks first (Accept or Deny), and accepted files land in Downloads and the Tray. **Sora Contact** (off until you turn it on) sends files from one Sora to another over the internet: add a contact once with an invite code and a 6-digit match, then every transfer asks the receiver first. It is peer to peer and encrypted, and an interrupted transfer continues where it stopped.
-- **Board.** Everything you copy (text, links, images) on a row of cards. Pin it with Keep, preview links, read the text inside a picture (OCR), save or share an item.
-- **Teleprompter** (with the meeting recorder). Your script right under the camera, with cues, and import from Word or PDF. The window is hidden from screen sharing and recording.
-- **Sizes.** Set the notch, the panel and notifications separately.
-- **AI Agent.** See what Claude Code, Codex, Gemini CLI and Antigravity are doing, approve their actions from the notch, and watch your plan usage.
-- **Stays out of the way.** For full-screen apps and games Sora shrinks into a small capsule at the top edge. Rest the pointer on it to bring Sora back.
-- **Keyboard shortcut.** `Ctrl + Alt + Space` (`Cmd + Shift + Space` on a Mac) shows or hides Sora (change it in Settings).
-- **Private.** No account, no ads, no tracking. Your events, timer, settings and tray stay on your computer.
+[Home](#home) · [Music](#music) · [Tray](#tray) · [Send](#send) · [Board](#board) · [AI Agent](#ai-agent) · [Teleprompter](#teleprompter) · [Chat](#chat-beta) · [Meeting](#meeting-beta)
 
-**Beta** *(GitHub version, Windows)*
+A small black notch with a face sits at the top of your screen. Click it to open the panel. No account, no ads, no tracking.
 
-- **Chat in the notch.** Messages from chat apps such as WhatsApp and Discord appear in the notch instead of a Windows pop-up, with a 30-day encrypted history. Link WhatsApp to reply right from the notch.
-- **Meeting recorder.** Records a call (the app you choose, a single browser tab in Chrome or Edge, or all PC audio, optionally with your microphone) when you press Record, then transcribes it and writes a summary, on your PC or, if you choose and allow it, with a cloud service and your own key. Saved recordings are encrypted on your PC. Share makes a plain M4A or PDF copy, or a password-protected ZIP.
+### Home
+
+Pick your widgets: weather, week calendar, to-dos, alarms, focus timer, now playing, markets, system monitor, screen time, water and prayer times.
+
+<img src="docs/screens/home-edit.jpg" alt="Choosing Home widgets" width="100%">
+
+### Music
+
+Now playing from Spotify, browsers or any media app, with controls and synced lyrics. Japanese, Korean and Chinese lyrics can switch to romanization.
+
+<img src="docs/screens/music.jpg" alt="Music with synced lyrics" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screens/lyrics-korean.jpg" alt="Korean lyrics" width="100%"></td>
+<td width="50%"><img src="docs/screens/lyrics-romanized.jpg" alt="Romanized lyrics" width="100%"></td>
+</tr>
+</table>
+
+### Tray
+
+Drag files onto the notch to keep them close, then drag them out when you need them. Right-click to convert images, video, audio and documents.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screens/tray.jpg" alt="Files kept in the Tray" width="100%"></td>
+<td width="50%"><img src="docs/screens/convert.jpg" alt="Converting a file" width="100%"></td>
+</tr>
+</table>
+
+### Send
+
+Send to your phone over Wi-Fi with LocalSend or Quick Share, or to an iPhone or Mac through a QR code, with no app needed. Incoming files ask first. **Sora Contact** (off by default) sends from one Sora to another over the internet, encrypted.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screens/send.jpg" alt="Send" width="100%"></td>
+<td width="50%"><img src="docs/screens/quick-share.jpg" alt="Nearby devices" width="100%"></td>
+</tr>
+</table>
+
+### Board
+
+Everything you copy, as a row of cards. Keep, search, preview links, read the text in a picture or share an item.
+
+<img src="docs/screens/board.jpg" alt="Board" width="100%">
+
+### AI Agent
+
+See what Claude Code, Codex, Gemini CLI and Antigravity are doing, approve their actions from the notch and watch your plan usage.
+
+<img src="docs/screens/agents.jpg" alt="AI Agent" width="100%">
+
+### Teleprompter
+
+Your script right under the camera, with cues and import from Word or PDF. Hidden from screen sharing and recording. Windows only.
+
+<img src="docs/screens/teleprompter.jpg" alt="Teleprompter" width="100%">
+
+### Chat (beta)
+
+Notifications from WhatsApp, Discord and other chat apps appear in the notch, with WhatsApp replies. Windows only.
+
+<img src="docs/screens/chat.jpg" alt="Chat with a quick reply" width="100%">
+
+### Meeting (beta)
+
+Record a call, then get a transcript and summary on your PC, or with a cloud service and your own key if you allow it. Recordings are encrypted. Windows only.
+
+<img src="docs/screens/meeting.jpg" alt="Meeting recorder" width="100%">
 
 ## Install
 
-Every [release](../../releases/latest) has these files:
-
 | File | For |
 |-|-|
-| `SoraNotch-<version>-x64.msi` | **Windows installer (recommended).** Installs for your user only (no administrator rights) in `%LOCALAPPDATA%\Programs\Sora` with a Start menu shortcut. A newer installer replaces an older one. |
-| `SoraNotch-<version>-portable.exe` | **Windows, portable.** No installation: run it from any folder you can write to. Keep it there, since it updates itself in place. |
-| `SoraNotch-<version>-macOS.dmg` | **macOS 12 or later**, Apple silicon and Intel. Open it and drag Sora into Applications. The first time, open it from System Settings > Privacy & Security > Open Anyway. |
-| Source code | The code of that version. |
+| `SoraNotch-<version>-x64.msi` | Windows installer (recommended, no administrator rights). |
+| `SoraNotch-<version>-portable.exe` | Windows without installation. |
+| `SoraNotch-<version>-macOS.dmg` | macOS 12 or later. First open: System Settings > Privacy & Security > Open Anyway. |
 
-**Microsoft Store:** [Sora Notch on the Microsoft Store](https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct) (the link opens the Store app). The Store version has the same features and updates through the Store.
+Also on the [Microsoft Store](https://apps.microsoft.com/detail/9p58p6lvwkvl?mode=direct). The files are not code-signed, so SmartScreen or Gatekeeper may ask you to confirm. Windows needs the WebView2 Runtime (included in Windows 11). The Mac app may lag behind the Windows version.
 
-**From source:** see [Build](#build) below.
+Press `Ctrl + Alt + Space` (`Cmd + Shift + Space` on a Mac) to show or hide Sora.
 
-Sora (the installer, the portable copy and the Mac app) looks for a new version once a day and installs it only if the file matches the update information signed by the publisher (Settings > General > Updates).
+## More
 
-**Uninstall:** Windows Settings > Apps for the installer and the Store version; Settings > General > Uninstall Sora for the portable copy and on a Mac. Either way all of Sora's data goes too, so a new install starts fresh.
-
-Requirements: Windows 10 (version 1903) or Windows 11, x64, with the Microsoft WebView2 Runtime (included in Windows 11); or macOS 12 or later. New features are built and tested on Windows first: Sora Contact is not tested on a Mac yet, and the Mac app may lag behind the Windows version. The release files are not code-signed, so Windows SmartScreen or macOS Gatekeeper may ask you to confirm. The meeting recorder, teleprompter and chat apps are Windows only; the Mac app leaves them out.
-
-## Using Sora
-
-| Action | How |
-|-|-|
-| Open the panel | Click the notch. |
-| Close the panel | Click outside it, or press `Esc`. |
-| Show or hide Sora | `Ctrl + Alt + Space`, or the tray icon menu. |
-| Bring Sora back from the capsule | Rest the pointer on the capsule for about two seconds. |
-| Add files to the Tray | Drag them from File Explorer onto the notch. |
-| Convert or send a file | Right-click it in the Tray. |
-| Settings | The gear in the panel, or the tray icon menu. |
-
-Settings include Start with Windows, Hide when maximized, Game Mode (Off, Auto full-screen, Always hidden) and the edge capsule.
-
-## Privacy
+<details>
+<summary><b>Privacy</b></summary>
 
 Sora has no analytics and no account system; the only Sora-run servers are static pages (send.soranotch.com, update.soranotch.com) that hold no user data. It goes online for these features, and only when you use them. The Microsoft Store edition has no auto-update rows.
 
@@ -128,7 +130,10 @@ Sora has no analytics and no account system; the only Sora-run servers are stati
 
 Files are never uploaded. Read the full [Privacy Policy](PRIVACY.md).
 
-## Build
+</details>
+
+<details>
+<summary><b>Build from source</b></summary>
 
 You need:
 
@@ -142,9 +147,9 @@ Then run in PowerShell:
 ./build.ps1
 ```
 
-The app is written to `target/release/sora.exe`. The interface, fonts, city data and converter tools are bundled, so Node.js is not needed for a normal build. `build.ps1` remaps source paths so that your user name does not end up inside the program. If a `modules` folder with the WhatsApp helper is present it is packed into `Sora.exe`; without it chat is simply unavailable. `cargo build --release --locked --features store` makes the Store edition.
+The app is written to `target/release/sora.exe`. The interface, fonts, city data and converter tools are bundled, so Node.js is not needed for a normal build. `build.ps1` remaps source paths so that your user name does not end up inside the program. If a `modules` folder with the WhatsApp helper is present it is packed into `Sora.exe`; without it chat is simply unavailable.
 
-### Tests
+#### Tests
 
 ```powershell
 cargo test --release --locked
@@ -153,7 +158,7 @@ npm test
 
 `npm run test:ui` runs the interface tests. They need Playwright installed.
 
-### Installer (.msi)
+#### Installer (.msi)
 
 ```powershell
 ./installer/build-msi.ps1 -Build
@@ -161,11 +166,9 @@ npm test
 
 `installer/build-msi.ps1` builds `dist/SoraNotch-<version>-x64.msi` with [WiX 3.14](https://github.com/wixtoolset/wix3/releases) (unzip `wix314-binaries.zip` next to the repository as `wix3in`, or pass `-Wix <folder>`; .NET is not needed). The installer has a Welcome, Destination folder and Finish wizard (`installer/Sora.wxs`). It refuses to package an executable that contains the builder's user name. Publish a release `v<version>` with the `.msi`, `SoraNotch-<version>-portable.exe` (the same Sora.exe as in the installer) and the macOS `.dmg`. The update information (version, SHA-256 and size of each file) is signed and published separately at update.soranotch.com; the release holds no signature files. Point the download buttons at the top of this page to the new version's files (images in `docs/download`, made by `docs/download/render.cjs`).
 
-### Microsoft Store package
+#### Microsoft Store package
 
-The Store edition is built from the `Sora-Public` copy of this code (`--features store`), not from here.
-
-## Project layout
+`cargo build --release --locked --features store` builds the Store edition; `msix/build-msix.ps1` packages it.
 
 | Path | Contents |
 |-|-|
@@ -174,11 +177,16 @@ The Store edition is built from the `Sora-Public` copy of this code (`--features
 | `data/` | Offline city catalogue (GeoNames) and the bundled FFmpeg and ImageMagick converters. |
 | `romanization/` | Source of the bundled lyric romanization script. |
 | `tools/` | Scripts to rebuild the converter bundles and the macOS artwork. |
+| `whatsapp/` | Source of the WhatsApp helper (Go). |
 | `installer/` | The .msi builder. |
+| `msix/` | The Microsoft Store package builder. |
 | `docs/` | Images for this page. |
 | `tests/` | Logic and interface tests. |
 
-## Credits and licenses
+</details>
+
+<details>
+<summary><b>Credits</b></summary>
 
 - Fonts: Poppins and Noto Sans JP/KR/SC (SIL Open Font License), Inter. See `ui/fonts/` and `ui/Inter-LICENSE.txt`.
 - City data: [GeoNames](https://www.geonames.org) (CC BY 4.0). See `data/GeoNames-LICENSE.txt`.
@@ -187,17 +195,15 @@ The Store edition is built from the `Sora-Public` copy of this code (`--features
 - Player, browser and chat app icons: [Simple Icons](https://simpleicons.org) (CC0), plus the apps' own icons for Meeting and music players. Trademarks belong to their owners. See `ui/logos/`.
 - Sora Contact: [iroh](https://github.com/n0-computer/iroh) (Apache-2.0 or MIT) for the peer-to-peer connection.
 - Meeting: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and the Whisper models (MIT), Silero VAD (MIT), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) with the Qwen3-ASR and Qwen3.5 models (Apache-2.0), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with pyannote segmentation (MIT) and 3D-Speaker (Apache-2.0). They are downloaded on request; the Vulkan build of ggml for Whisper inside Sora is built from the same MIT source.
-- Chat: [whatsmeow](https://github.com/tulir/whatsmeow) (MPL-2.0), as a separate helper program packed into Sora. It includes libsignal (GPL-3.0); its source is in `whatsapp/` and all license texts are in `THIRD-PARTY-NOTICES.md`.
+- Chat: [whatsmeow](https://github.com/tulir/whatsmeow) (MPL-2.0), as a separate helper program packed into Sora. It includes libsignal (GPL-3.0); its source is in `whatsapp/` and all license texts are in `NOTICES.md`.
 - Weather data by [Open-Meteo](https://open-meteo.com). Lyrics by [LRCLIB](https://lrclib.net) and other lyric providers.
 
 Sora is not affiliated with Microsoft, Google, Spotify, WhatsApp, Anthropic, OpenAI or any music, lyrics or chat service. WhatsApp support uses an unofficial connection, and WhatsApp may limit accounts that use one. Quick Share support is an independent, interoperable implementation and may stop working if Google changes the protocol.
 
+</details>
+
 ## License
 
-Sora is free software under the [GNU General Public License v3.0](LICENSE). You may use, study, change and share it; if you distribute a modified version, you must share its source under the same license. The name "Sora Notch" and the mascot are not covered by this license.
-
-## Contact
-
-Questions or feedback: open an issue, or email aqmilooooo@gmail.com.
+[GPL-3.0](LICENSE). The name "Sora Notch" and the mascot are not covered by this license. Questions: open an issue or email aqmilooooo@gmail.com.
 
 © 2026 Aqmilo Works

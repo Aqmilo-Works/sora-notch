@@ -1,4 +1,3 @@
-#![cfg_attr(not(win), allow(dead_code))]
 use std::{sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering}, mpsc}, time::{Duration, Instant}};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
@@ -19,7 +18,7 @@ pub struct Preferences { pub shortcut: String, pub hide_maximized: bool, pub gam
  pub notice_size: String,
  /// "left", "center" or "right" along the top edge; the display's device name or "primary"; 0 (smallest) to 100 (largest).
  pub notch_position: String, pub notch_display: String, pub notch_size: u32,
- /// The open panel's and the notifications' own sizes, 0 to 100 (Windows). Missing in preferences saved before they
+ /// The open panel's and the notifications' own sizes, 0 to 100. Missing in preferences saved before they
  /// existed, when notch_size was the size of all three: they start from it (for_this_os).
  #[serde(default)] pub panel_size: Option<u32>, #[serde(default)] pub notification_size: Option<u32>,
  /// Labs (docs/sora): each new module is off until switched on in Settings. Off means no thread, pipe or network use.
@@ -48,7 +47,7 @@ pub struct Preferences { pub shortcut: String, pub hide_maximized: bool, pub gam
  pub meeting_speech_model: String,
  pub meeting_asr: String,
  pub meeting_summary: String,
- /// The mascot in the closed notch (Windows; a Mac still has its older one).
+ /// The mascot in the closed notch.
  pub mascot: Mascot,
 }
 /// Settings → Mascot.
@@ -63,14 +62,11 @@ pub struct Mascot {
 impl Default for Mascot { fn default()->Self { Self{head:"circle".into(),sleep:3} } }
 /// Show or hide the notch. On a Mac, Control+Option+Space already switches input sources: Command+Shift+Space there.
 const DEFAULT_SHORTCUT:&str=if cfg!(win){"Ctrl+Alt+Space"}else{"Cmd+Shift+Space"};
-/// What this system keeps from saved preferences: Meeting (with its local AI) and the chat apps are in the GitHub
-/// edition on Windows only (not the Store edition, not macOS), and a Mac moves off the old Windows shortcut it was given.
+/// What this system keeps from saved preferences: Meeting (with its local AI) and the chat apps are not in the Store
+/// edition, and a Mac moves off the old Windows shortcut it was given.
 fn for_this_os(mut p:Preferences)->Preferences{
  if !crate::platform::BETA {p.feature_meeting=false;p.feature_local_ai=false;p.feature_whatsapp=false;}
  if !cfg!(win)&&p.shortcut=="Ctrl+Alt+Space" {p.shortcut=DEFAULT_SHORTCUT.into();}
- // A Mac's notch is the camera's (or sits in the menu bar), at its size; hidden it is gone, and full screen is the one
- // thing that hides it (Hide over full screen), so no placement, edge handle or Game Mode there.
- if !cfg!(win) {p.notch_position="center".into();p.notch_display="primary".into();p.notch_size=if p.notch_size>=70{100}else{40};p.edge_handle=false;p.game_mode="off".into();}
  if p.notice_size!="large" {p.notice_size="small".into();}
  p.panel_size.get_or_insert(p.notch_size);p.notification_size.get_or_insert(p.notch_size);
  p
@@ -83,16 +79,11 @@ pub fn preferences(app:&tauri::AppHandle)->Preferences{
 /// Position, display and size of the notch, as saved.
 pub fn notch_layout(app:&tauri::AppHandle)->(String,String,u32){app.state::<Desktop>().config.lock().map(|c|{let p=&c.preferences;(p.notch_position.clone(),p.notch_display.clone(),p.notch_size)}).unwrap_or_else(|_|{let p=Preferences::default();(p.notch_position,p.notch_display,p.notch_size)})}
 /// The sizes of the notch, the panel and the notifications, as saved.
-#[cfg(win)]
 pub fn notch_sizes(app:&tauri::AppHandle)->[u32;3]{let p=preferences(app);[p.notch_size,p.panel_size.unwrap_or(p.notch_size),p.notification_size.unwrap_or(p.notch_size)]}
 /// A Size slider is held: show that size without saving it (None ends the preview). `part`: 0 the notch,
 /// 1 the panel, 2 the notifications.
 #[tauri::command]
-pub fn preview_notch_size(part:usize,size:Option<u32>){
- #[cfg(win)]crate::notch_ui::preview_size(part,size);
- // A Mac has one size for the notch and its panel.
- #[cfg(not(win))]if part==0{crate::notch_ui::preview_size(size)}
-}
+pub fn preview_notch_size(part:usize,size:Option<u32>){crate::notch_ui::preview_size(part,size);}
 #[derive(Serialize)]
 pub struct DisplayChoice{pub id:String,pub label:String,pub primary:bool}
 /// The connected displays for Settings → Notch → Display (the primary one first).
@@ -273,6 +264,7 @@ fn in_drop_zone(cx:i32,top:i32,bottom:i32,k:f64,cursor:(i32,i32))->bool{
 }
 pub fn collapsed(app:&tauri::AppHandle){let state=app.state::<Desktop>();if !DRAG_ACTIVE.load(Ordering::SeqCst){state.reveal.store(false,Ordering::SeqCst);}if !state.suppressed.load(Ordering::SeqCst){state.peek_until.fetch_max(now_ms()+2_500,Ordering::SeqCst);}}
 /// Window classes of the switcher and shell overlays; while one of them is in front the previous verdict stands.
+#[cfg(win)]
 const TRANSIENT_FOREGROUND:[&str;6]=["XamlExplorerHostIslandWindow","MultitaskingViewFrame","ForegroundStaging","Windows.UI.Core.CoreWindow","TaskSwitcherWnd","TaskSwitcherOverlayWnd"];
 /// How long the "show Sora" verdict must hold before the window leaves the edge handle.
 const UNHIDE_DELAY_MS:u64=450;
@@ -288,7 +280,7 @@ pub fn start(app:&tauri::AppHandle)->Result<(),Box<dyn std::error::Error>>{
    let next=if changed{register(&update.prefs.shortcut,next_id)}else{Ok(active)};
    let result=match next{Err(e)=>Err(e),Ok(next_active)=>{
     let saved=serde_json::to_vec_pretty(&update.prefs).map_err(|e|e.to_string()).and_then(|bytes|{let temp=path.with_extension("tmp");std::fs::write(&temp,bytes).and_then(|_|std::fs::rename(temp,&path)).map_err(|e|e.to_string())});
-    match saved{Err(e)=>{if changed&&next_active{unregister(next_id);}Err(e)},Ok(())=>{if changed{if active{unregister(id);}id=next_id;active=next_active;}let edge_changed=prefs.edge_handle!=update.prefs.edge_handle;let layout_changed=(&prefs.notch_position,&prefs.notch_display,prefs.notch_size,prefs.panel_size,prefs.notification_size)!=(&update.prefs.notch_position,&update.prefs.notch_display,update.prefs.notch_size,update.prefs.panel_size,update.prefs.notification_size);#[cfg(win)]if prefs.mascot!=update.prefs.mascot{crate::notch_ui::mascot_changed(&update.prefs.mascot);}prefs=update.prefs;let snapshot=Snapshot{preferences:prefs.clone(),shortcut_active:active};*app.state::<Desktop>().config.lock().unwrap()=snapshot.clone();if layout_changed{crate::notch_ui::relayout();}if edge_changed{if let Some(w)=app.get_webview_window("main"){let _=w.emit("edge-preference",prefs.edge_handle);}}apply_edge(&app,&prefs,edge_changed,last_fg);Ok(snapshot)}}
+    match saved{Err(e)=>{if changed&&next_active{unregister(next_id);}Err(e)},Ok(())=>{if changed{if active{unregister(id);}id=next_id;active=next_active;}let edge_changed=prefs.edge_handle!=update.prefs.edge_handle;let layout_changed=(&prefs.notch_position,&prefs.notch_display,prefs.notch_size,prefs.panel_size,prefs.notification_size)!=(&update.prefs.notch_position,&update.prefs.notch_display,update.prefs.notch_size,update.prefs.panel_size,update.prefs.notification_size);if prefs.mascot!=update.prefs.mascot{crate::notch_ui::mascot_changed(&update.prefs.mascot);}prefs=update.prefs;let snapshot=Snapshot{preferences:prefs.clone(),shortcut_active:active};*app.state::<Desktop>().config.lock().unwrap()=snapshot.clone();if layout_changed{crate::notch_ui::relayout();}if edge_changed{if let Some(w)=app.get_webview_window("main"){let _=w.emit("edge-preference",prefs.edge_handle);}}apply_edge(&app,&prefs,edge_changed,last_fg);Ok(snapshot)}}
    }};let _=update.reply.send(result);
   }
   for _ in 0..hotkey_hits(id){toggle_shortcut(&app);}
@@ -328,7 +320,7 @@ pub fn start(app:&tauri::AppHandle)->Result<(),Box<dyn std::error::Error>>{
 
 
 #[cfg(test)]mod shortcut_tests{use super::*;#[test]fn custom_ctrl_shortcuts(){for value in ["Ctrl+K","Ctrl+Shift+S","Ctrl+Alt+Space","Ctrl+F12","Ctrl+9"]{assert!(shortcut(value).is_ok(),"{}",value)}let wrong:&[&str]=if cfg!(win){&["Alt+K","Shift+Ctrl+K","Ctrl","Ctrl+Alt+Shift+K","Ctrl+A+B","Cmd+K"]}else{&["Alt+K","Shift+K","Ctrl","Cmd+Cmd+K","Ctrl+A+B","Cmd+Ctrl+Alt+Shift+K"]};for value in wrong{assert!(shortcut(value).is_err(),"{}",value)}if !cfg!(win){for value in ["Cmd+Shift+Space","Shift+Cmd+K","Ctrl+Alt+Space","Cmd+F5"]{assert!(shortcut(value).is_ok(),"{}",value)}}assert!(shortcut(DEFAULT_SHORTCUT).is_ok());}
-#[test]fn beta_features_stay_off_where_they_are_not_offered(){let p=for_this_os(Preferences{feature_meeting:true,feature_whatsapp:true,shortcut:"Ctrl+Alt+Space".into(),..Preferences::default()});let full=crate::platform::BETA;assert_eq!((p.feature_meeting,p.feature_whatsapp),(full,full));assert_eq!(p.shortcut,DEFAULT_SHORTCUT);if !cfg!(win){assert!(!p.edge_handle&&p.game_mode=="off"&&p.notch_size==100);assert_eq!(for_this_os(Preferences{notch_size:30,..Preferences::default()}).notch_size,40);}assert_eq!(for_this_os(Preferences{notice_size:"huge".into(),..Preferences::default()}).notice_size,"small");}#[test]fn peek_holds_ten_seconds(){let p=Preferences{hide_maximized:true,..Preferences::default()};for now in [0,1,9999]{assert!(!should_hide(&p,true,false,false,now,10000));}assert!(should_hide(&p,true,false,false,10000,10000));assert!(!should_hide(&p,true,false,true,12000,10000));}}
+#[test]fn beta_features_stay_off_where_they_are_not_offered(){let p=for_this_os(Preferences{feature_meeting:true,feature_whatsapp:true,shortcut:"Ctrl+Alt+Space".into(),..Preferences::default()});let full=crate::platform::BETA;assert_eq!((p.feature_meeting,p.feature_whatsapp),(full,full));assert_eq!(p.shortcut,DEFAULT_SHORTCUT);assert!(p.edge_handle&&p.notch_size==100);assert_eq!(for_this_os(Preferences{notice_size:"huge".into(),..Preferences::default()}).notice_size,"small");}#[test]fn peek_holds_ten_seconds(){let p=Preferences{hide_maximized:true,..Preferences::default()};for now in [0,1,9999]{assert!(!should_hide(&p,true,false,false,now,10000));}assert!(should_hide(&p,true,false,false,10000,10000));assert!(!should_hide(&p,true,false,true,12000,10000));}}
 
 #[cfg(test)]mod bump_tests{use super::*;#[test]fn the_bump_follows_maximized_windows_and_games(){
  let mut p=Preferences{hide_maximized:true,..Preferences::default()};assert!(p.edge_handle);
@@ -359,7 +351,7 @@ pub fn start(app:&tauri::AppHandle)->Result<(),Box<dyn std::error::Error>>{
  #[test]fn notch_placement_defaults_and_validates(){let p:Preferences=serde_json::from_str("{\"shortcut\":\"Ctrl+K\"}").unwrap();assert_eq!((p.notch_position.as_str(),p.notch_display.as_str(),p.notch_size),("center","primary",100));assert!(validate(&p).is_ok());for bad in [Preferences{notch_position:"top".into(),..p.clone()},Preferences{notch_size:101,..p.clone()},Preferences{notch_display:String::new(),..p.clone()}]{assert!(validate(&bad).is_err())}let ok=Preferences{notch_position:"right".into(),notch_size:0,notch_display:"\\\\.\\DISPLAY2".into(),..p};assert!(validate(&ok).is_ok());}
  #[test]fn the_panel_and_notifications_start_from_the_one_size_of_before(){
   let load=|s:&str|for_this_os(serde_json::from_str::<Preferences>(s).unwrap());
-  if cfg!(win){
+  {
    let old=load("{\"notch_size\":30}");assert_eq!((old.notch_size,old.panel_size,old.notification_size),(30,Some(30),Some(30)),"an update changes nothing on screen");
    let own=load("{\"notch_size\":30,\"panel_size\":0,\"notification_size\":100}");assert_eq!((own.notch_size,own.panel_size,own.notification_size),(30,Some(0),Some(100)));
    // Saved and read again they stay apart.

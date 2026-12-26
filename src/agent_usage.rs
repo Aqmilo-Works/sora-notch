@@ -8,7 +8,7 @@
 //!   `account/rateLimits/read` as Codex's /status does, and stops it (15 s at most).
 //!
 //! The Codex part is ported from Coucou (github.com/louis-cfm/coucou: src-tauri/src/codex_plan.rs; MIT,
-//! Copyright (c) 2026 Louis Raillé; see THIRD-PARTY-NOTICES.md).
+//! Copyright (c) 2026 Louis Raillé; see NOTICES.md).
 #![cfg_attr(not(win), allow(dead_code))]
 use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::{Command, Stdio}, sync::{mpsc, Mutex}, time::{Duration, Instant}};
 use serde_json::{json, Value};

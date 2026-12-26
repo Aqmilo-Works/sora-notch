@@ -139,7 +139,7 @@ pub(crate) fn unpack(v: &Vault, dir: &Path, work: &Path) -> Result<(), String> {
     for e in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
         let p = e.path();
         if p.extension().and_then(|x| x.to_str()) != Some(vault::EXT) { continue; }
-        let rel = v.rel_of(&p).filter(|r| safe_rel(r)).ok_or("A recording file is damaged or belongs to another PC.")?;
+        let rel = v.rel_of(&p).filter(|r| safe_rel(r)).ok_or(if cfg!(win) { "A recording file is damaged or belongs to another PC." } else { "A recording file is damaged or belongs to another Mac." })?;
         let dst = work.join(&rel);
         if let Some(parent) = dst.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
         v.open_file(&p, &dst)?;

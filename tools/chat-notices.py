@@ -1,4 +1,4 @@
-"""Writes THIRD-PARTY-NOTICES.md for a build that carries the chat helper: the project's own notices, then the full
+"""Writes NOTICES.md for a build that carries the chat helper: the project's own notices, then the full
 license text of everything packed into sora-wa.exe. Run again after a dependency changes.
 Usage: python tools/chat-notices.py <output file>   (needs Go)"""
 import os, pathlib, subprocess, sys
@@ -23,7 +23,7 @@ for helper in ('whatsapp',):
         listed = run([go, 'list', '-deps', '-f', '{{with .Module}}{{if not .Main}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}{{end}}', '.'], root / helper)
         modules.update(line for line in listed.splitlines() if line)
 
-out = (root / 'THIRD-PARTY-NOTICES.md').read_text(encoding='utf-8').rstrip() + '\n'
+out = (root / 'NOTICES.md').read_text(encoding='utf-8').rstrip() + '\n'
 out += ('\n# Chat helper\n\nsora-wa.exe (source in whatsapp/) contains go.mau.fi/libsignal and is therefore distributed under the GNU GPL '
         'version 3 or later. MPL-2.0 modules are used unmodified; their source is at the module path and version named '
         'below.\n')

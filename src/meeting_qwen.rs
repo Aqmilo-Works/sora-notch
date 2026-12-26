@@ -1,4 +1,4 @@
-//! Qwen ASR on Windows. Silero supplies real time bounds for each utterance.
+//! Qwen ASR. Silero supplies real time bounds for each utterance.
 use super::*;
 
 fn error(e: impl std::fmt::Display) -> String { e.to_string() }
@@ -251,7 +251,7 @@ fn gpu_failure_retries_only_the_current_batch() {
     }
     assert_eq!(calls,[(1,true),(2,true),(2,false),(3,true)]);
 }
-#[cfg(test)]
+#[cfg(all(test, win))]
 #[test]
 #[ignore = "needs SORA_MEETING_TEST_ROOT with verified model files and SORA_MEETING_TEST_WAV"]
 fn actual_meeting_packages() {
@@ -304,7 +304,7 @@ fn actual_meeting_packages() {
     eprintln!("{}: {} segments, {:.1}s audio, {:.2}s ASR, summary {}", model.id,t.segments.len(),t.audio_s,t.processing_s,summary);
 }
 
-#[cfg(test)]
+#[cfg(all(test, win))]
 #[test]
 #[ignore = "needs isolated SORA_MEETING_TEST_ROOT and SORA_MEETING_TEST_FILES containing downloaded artifacts"]
 fn installs_verified_meeting_downloads() {
@@ -330,7 +330,7 @@ fn installs_verified_meeting_downloads() {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, win))]
 #[test]
 #[ignore = "requires SORA_MEETING_TEST_ROOT and a 48 kHz stereo fixture with speech before and after 20s"]
 fn live_preview_and_tail_with_real_asr() {

@@ -15,7 +15,7 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
     localStorage.setItem('sora.home-widgets',JSON.stringify(['system']));
     const listeners={};window.__emit=(n,p)=>listeners[n]?.({payload:p});
     window.__TAURI__={event:{listen:async(n,f)=>{listeners[n]=f;return()=>{}}},core:{invoke:async(name)=>{
-      if(name==='system_stats')return{cpu:23.4,cpu_ghz:4.2,gpu:91,gpu_temp:67.6,disk:4,down:1.25*1024*1024,up:48*1024,mem_used:15.3*1024**3,mem_total:32*1024**3};
+      if(name==='system_stats')return window.__mac||{cpu:23.4,cpu_ghz:4.2,gpu:91,gpu_temp:67.6,disk:4,down:1.25*1024*1024,up:48*1024,mem_used:15.3*1024**3,mem_total:32*1024**3};
       if(name==='monitors'||name==='shelf_list')return[];
       if(name==='desktop_preferences')return{preferences:{},shortcut_active:true};
       return null;
@@ -32,6 +32,12 @@ const server=http.createServer((req,res)=>{const name=req.url.split('?')[0]==='/
   // Everything fits: no row is cut off by the widget's bottom.
   for(const id of ['#sys-list']){const over=await page.locator(id).evaluate(e=>e.scrollHeight-e.clientHeight);assert.ok(over<=1,id+' overflows by '+over+'px');}
   await page.screenshot({path:path.join(artifacts,'home-system.png')});
+  // A Mac's readings: how hot it runs in place of the clock, the GPU's memory in place of its temperature.
+  await page.evaluate(()=>{window.__mac={cpu:23.4,cpu_ghz:null,heat:3,gpu:91,gpu_temp:null,gpu_mem:2.13*1024**3,disk:4,down:0,up:0,mem_used:15.3*1024**3,mem_total:32*1024**3}});
+  await page.waitForFunction(()=>document.querySelector('#sys-list .sys .val').textContent.includes('hot'));
+  assert.deepEqual(await page.locator('#sys-list .sys .val').allTextContents(),['23% · Very hot','91% · 2.1 GB','15.3 / 32 GB','4%']);
+  assert.ok(await page.locator('#sys-list .sys').evaluateAll(r=>r.every(x=>x.scrollWidth<=x.clientWidth+1)),'the Mac words fit their row');
+  await page.screenshot({path:path.join(artifacts,'home-system-mac.png')});
   assert.equal(await page.locator('#home select, #home input[type=checkbox], #home input[type=range]').count(),0);
   assert.deepEqual(errors,[]);
   console.log('PASS Home System widget: readings, levels, fit');

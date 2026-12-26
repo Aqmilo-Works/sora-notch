@@ -1,7 +1,8 @@
-#![cfg_attr(not(win), allow(dead_code, unused_imports))]
 use std::{collections::HashMap, fs, path::Path, sync::mpsc, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(win)]
+use tauri::{PhysicalPosition, PhysicalSize};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 // What differs per OS lives in win/notices.rs and mac/notices.rs (picked by cfg(win) from build.rs).
 #[cfg(win)]
 #[path = "win/notices.rs"]
@@ -94,10 +95,7 @@ pub fn meeting(app: &AppHandle, title: &str, detail: &str) {
 pub fn chat(app: &AppHandle, label: &str, title: &str, sender: &str, body: &str, kind: &str, target: &str, image: Option<crate::draw::Picture>) {
     let hide = crate::desktop::preferences(app).hide_chat_text;
     let line = chat_line(sender, body, kind, hide);
-    // Windows draws chat cards inside its notch; macOS shows them as the floating reminders do, with the app's mark.
-    if cfg!(win) { let _ = crate::notch_ui::notify("chat", label, title, &line, target, image); return; }
-    let mark = crate::marks::mark_index(label).map(|i| crate::marks::marks().swap_remove(i));
-    let _ = app.state::<Notices>().display.send(Notice { kind: "chat", label: label.into(), title: title.into(), detail: line, target: target.into(), image, mark, group: !sender.is_empty(), ..Default::default() });
+    let _ = crate::notch_ui::notify("chat", label, title, &line, target, image);
 }
 /// The line a chat card shows.
 fn chat_line(sender: &str, body: &str, kind: &str, hide: bool) -> String {
@@ -231,8 +229,6 @@ fn present(app: &AppHandle, id: usize, notice: &mut Notice) -> Result<(), Box<dy
             }
         }
     }
-    // A chat notice belongs in the notch only; Windows still keeps the original in its Notification Center.
-    if notice.kind == "chat" && cfg!(win) { return Ok(()); }
     let label = format!("notice-{id}");
     notice.large = crate::desktop::preferences(app).notice_size == "large";
     let script = format!("window.soraNotice={};", serde_json::to_string(notice)?);
@@ -279,12 +275,13 @@ pub fn notice_ready(window: WebviewWindow, extra: Option<f64>, wider: Option<f64
     let monitors = window.available_monitors().map_err(crate::err)?;
     let monitor = monitors.get(placement.monitor).cloned().or(window.primary_monitor().map_err(crate::err)?)
         .ok_or("Monitor not found")?;
-    let screen = monitor.scale_factor();
-    // Settings > Notch > Notifications shrinks this window too (100 % is its full size). Zoomed, the page's px are `dpi`.
     #[cfg(win)]
-    let zoom = (crate::notch_ui::size_scale(crate::desktop::notch_sizes(app)[2]) / crate::notch_ui::size_scale(100)) as f64;
+    let screen = monitor.scale_factor();
+    // On a Mac the display the notch is on (the other one may have another scale).
     #[cfg(not(win))]
-    let zoom = 1.0;
+    let screen = crate::shell::top().map_or(monitor.scale_factor(), |t| t.1);
+    // Settings > Notch > Notifications shrinks this window too (100 % is its full size). Zoomed, the page's px are `dpi`.
+    let zoom = (crate::notch_ui::size_scale(crate::desktop::notch_sizes(app)[2]) / crate::notch_ui::size_scale(100)) as f64;
     if zoom != 1.0 { window.set_zoom(zoom).map_err(crate::err)?; }
     let dpi = screen * zoom;
     let size = notice_dims(app);
@@ -300,8 +297,13 @@ pub fn notice_ready(window: WebviewWindow, extra: Option<f64>, wider: Option<f64
           monitor.position().y + crate::platform::top_inset(&monitor) + ((placement.top.min(80) as f64 + notch_height + 4.0) * screen).round() as i32),
          serde_json::json!({ "native": false }))
     };
+    #[cfg(win)]
     window.set_size(PhysicalSize::new(width, height)).map_err(crate::err)?;
+    #[cfg(win)]
     window.set_position(PhysicalPosition::new(x, y)).map_err(crate::err)?;
+    // Points: the window's own display may still be another one, with another scale.
+    #[cfg(not(win))]
+    { window.set_size(tauri::LogicalSize::new(width as f64 / screen, height as f64 / screen)).map_err(crate::err)?; crate::shell::put(&window, (x, y)); }
     window.set_ignore_cursor_events(true).map_err(crate::err)?;
     no_fade(&window);
     window.show().map_err(crate::err)?;

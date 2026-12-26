@@ -70,3 +70,47 @@ fn run(mut cmd: Command,progress:super::Progress<'_>) -> AppResult<()> {
     Err(format!("Conversion failed. {}",if last_error.is_empty(){"Invalid or unsupported input."}else{&last_error}))
 
 }
+/// Audio or video in another format with FFmpeg: the same encoders and quality on both systems.
+fn ffmpeg_media(exe: &Path, source: &Path, output: &Path, format: &str, progress:super::Progress<'_>) -> AppResult<()> {
+    let mut cmd = Command::new(exe);
+    let ext = super::extension(source);
+    let demuxer = match ext.as_str() {
+        "mp4" | "m4v" | "mov" | "m4a" => "mov",
+        "mkv" | "webm" => "matroska",
+        "wmv" | "wma" => "asf",
+        "opus" | "ogg" | "oga" => "ogg",
+        _ => &ext,
+    };
+    cmd.current_dir(exe.parent().unwrap()).stdin(Stdio::null()).stdout(Stdio::null())
+        .args(["-nostdin", "-hide_banner", "-loglevel", "info", "-nostats", "-progress", "pipe:2", "-xerror", "-y",
+               "-protocol_whitelist", "file", "-f", demuxer, "-i"]).arg(source)
+        .args(["-sn", "-dn", "-map_chapters", "-1"]);
+    match format {
+        "mp4" | "mov" | "mkv" | "webm" | "wmv" => {
+            cmd.args(["-map", "0:V:0", "-map", "0:a:0?", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p"]);
+            match format {
+                "wmv" => cmd.args(["-c:v","wmv2","-q:v","4","-c:a","wmav2","-b:a","160k","-ar","44100","-ac","2"]),
+                // Apple's MOV: HEVC tagged hvc1 so QuickTime, iPhone and Mac play it.
+                "mov" => cmd.args(["-c:v","libx265","-preset","veryfast","-crf","24","-tag:v","hvc1","-c:a","aac","-b:a","192k"]),
+                "webm" => cmd.args(["-c:v","libvpx-vp9","-crf","32","-b:v","0","-cpu-used","4","-c:a","libopus","-b:a","128k"]),
+                _ => cmd.args(["-c:v","libx264","-preset","veryfast","-crf","20","-c:a","aac","-b:a","192k"]),
+            };
+            if matches!(format, "mp4" | "mov") { cmd.args(["-movflags","+faststart"]); }
+        }
+        _ => {
+            cmd.args(["-map", "0:a:0", "-vn"]);
+            let preset: &[&str] = match format {
+                "mp3" => &["-c:a","libmp3lame","-q:a","2"],
+                "m4a" => &["-c:a","aac","-b:a","192k"],
+                "wav" => &["-c:a","pcm_s16le"],
+                "flac" => &["-c:a","flac"],
+                "opus" => &["-c:a","libopus","-b:a","128k"],
+                "ogg" => &["-c:a","libvorbis","-q:a","5"],
+                _ => return Err("Unknown audio format.".into()),
+            };
+            cmd.args(preset);
+        }
+    }
+    cmd.arg(output);
+    run(cmd,progress)
+}

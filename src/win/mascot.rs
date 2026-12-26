@@ -1,7 +1,7 @@
 //! The mascot: a head with two white eyes and no mouth. Every expression is in the eyes' size, their lids and where the
 //! head turns. It never follows the pointer; small glances of its own keep it alive. This file moves it and gives what
 //! to draw as plain shapes (mascot_draw.rs draws them); mood.rs decides how it feels, senses.rs sees what goes on.
-//! Springs, lids, gaze, gestures and the spikes of anger follow visi (MIT, see THIRD-PARTY-NOTICES.md), tuned for Sora.
+//! Springs, lids, gaze, gestures and the spikes of anger follow visi (MIT, see NOTICES.md), tuned for Sora.
 //! Units: visi's, y up, the resting head's middle at 0; UNIT turns them into notch px. Study: docs/RISET-MASKOT-VISI.md.
 use std::f64::consts::{PI, TAU};
 use super::{mood::{Dice, Event, Feeling, Mood, FEELINGS}, senses::{Sky, World}};

@@ -317,7 +317,7 @@ mod tests {
         let listener = TcpListener::bind("0.0.0.0:0").unwrap();
         let (port, rng) = (listener.local_addr().unwrap().port(), SystemRandom::new());
         let id = endpoint_id(&rng);
-        assert!(advertise(&id, "Sora test", port, &rng), "Windows took the announcement");
+        assert!(advertise(&id, "Sora test", port, &rng), "the system took the announcement");
         let found = discover_with(Duration::from_secs(12), |record| println!("{record}")).unwrap();
         let me = found.iter().find(|f| f.endpoint == id).expect("this PC was not found");
         println!("found {} at {}", me.name, me.addr);

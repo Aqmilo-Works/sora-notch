@@ -1,3 +1,5 @@
+/** What this computer is called in texts. */
+export const MACHINE = /Macintosh|Mac OS X/.test(globalThis.navigator?.userAgent || '') ? 'Mac' : 'PC';
 export function parseLrc(text, keepEmpty = false) {
   const lines = []; const offset = Number(text.match(/\[offset:([+-]?\d+)\]/i)?.[1] || 0) / 1000;
   for (const line of text.split(/\r?\n/)) {

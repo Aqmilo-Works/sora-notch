@@ -4,7 +4,9 @@
 //! through Rust. The window is content-protected (Windows: SetWindowDisplayAffinity, excluded from capture), so Zoom,
 //! Meet, Teams, OBS and screenshots do not get it; you still see it.
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+#[cfg(win)]
+use tauri::PhysicalPosition;
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder};
 
 const LABEL: &str = "prompter";
 /// Window size (dip) for the text sizes S, M, L of the panel: the dock the page draws fills it.
@@ -23,19 +25,33 @@ fn home(app: &AppHandle, window: &tauri::WebviewWindow, width_dip: f64) -> Resul
     let index = app.state::<crate::WindowState>().0.lock().map_err(crate::err)?.monitor;
     let monitor = window.available_monitors().map_err(crate::err)?.get(index).cloned()
         .or(window.primary_monitor().map_err(crate::err)?).ok_or("Monitor not found")?;
-    let width = (width_dip * monitor.scale_factor()).round() as i32;
+    #[cfg(win)]
+    let scale = monitor.scale_factor();
+    // On a Mac the display the notch is on (the other one may have another scale).
+    #[cfg(not(win))]
+    let scale = crate::shell::top().map_or(monitor.scale_factor(), |t| t.1);
+    let width = (width_dip * scale).round() as i32;
     // Sliding away, the notch rises past the top bump: the dock rises with it only that far.
     let notch = match (crate::notch_ui::notch_geometry(), crate::notch_ui::bump_geometry()) {
         (Some(now), Some(bump)) if bump.1 > now.1 => Some(bump),
         (now, bump) => now.or(bump),
     };
     Ok(match (crate::notch_ui::enabled(), crate::notch_ui::capsule_rect(), notch) {
-        (true, _, Some((cx, bottom))) => (cx - width / 2, bottom + (GAP * monitor.scale_factor()).round() as i32),
-        (true, Some((cx, cy, cw, ch)), None) => (cx + cw / 2 - width / 2, cy + ch + (GAP * monitor.scale_factor()).round() as i32),
+        (true, _, Some((cx, bottom))) => (cx - width / 2, bottom + (GAP * scale).round() as i32),
+        (true, Some((cx, cy, cw, ch)), None) => (cx + cw / 2 - width / 2, cy + ch + (GAP * scale).round() as i32),
         _ => (monitor.position().x + (monitor.size().width as i32 - width) / 2,
-              monitor.position().y + crate::platform::top_inset(&monitor) + (TOP * monitor.scale_factor()).round() as i32),
+              monitor.position().y + crate::platform::top_inset(&monitor) + (TOP * scale).round() as i32),
     })
 }
+/// Where the dock's window is, and moving it (physical px; on a Mac the notch's, whatever display the window was on).
+#[cfg(win)]
+fn at(window: &tauri::WebviewWindow) -> Result<(i32, i32), String> { window.outer_position().map(|p| (p.x, p.y)).map_err(crate::err) }
+#[cfg(not(win))]
+fn at(window: &tauri::WebviewWindow) -> Result<(i32, i32), String> { crate::shell::place_of(window).ok_or("The teleprompter is closed".into()) }
+#[cfg(win)]
+fn put(window: &tauri::WebviewWindow, to: (i32, i32)) -> Result<(), String> { window.set_position(PhysicalPosition::new(to.0, to.1)).map_err(crate::err) }
+#[cfg(not(win))]
+fn put(window: &tauri::WebviewWindow, to: (i32, i32)) -> Result<(), String> { crate::shell::put(window, to); Ok(()) }
 
 /// Open (or resize) the window for text size `size` (0..=2), or close it. Closing remembers where it was dragged to.
 // async: building a webview from a sync command (run on the main thread) hangs on Windows.
@@ -45,7 +61,7 @@ pub async fn prompter_overlay(app: AppHandle, on: bool, size: Option<usize>) -> 
     if !on {
         if let Some(window) = existing {
             let mut moved = MOVED.lock().map_err(crate::err)?;
-            if moved.is_some() { if let Ok(at) = window.outer_position() { *moved = Some((at.x, at.y)); } }
+            if moved.is_some() { if let Ok(at) = at(&window) { *moved = Some(at); } }
             window.destroy().map_err(crate::err)?;
         }
         return Ok(());
@@ -58,9 +74,9 @@ pub async fn prompter_overlay(app: AppHandle, on: bool, size: Option<usize>) -> 
             .skip_taskbar(true).always_on_top(true).resizable(false).focused(false).focusable(false).accept_first_mouse(true).visible(false)
             .build().map_err(crate::err)?,
     };
-    let at = match *MOVED.lock().map_err(crate::err)? { Some(at) => at, None => home(&app, &window, w)? };
-    window.set_position(PhysicalPosition::new(at.0, at.1)).map_err(crate::err)?;
-    *PLACED.lock().map_err(crate::err)? = Some(at);
+    let to = match *MOVED.lock().map_err(crate::err)? { Some(at) => at, None => home(&app, &window, w)? };
+    put(&window, to)?;
+    *PLACED.lock().map_err(crate::err)? = Some(to);
     window.show().map_err(crate::err)?;
     crate::platform::show_on_top(&window);
     follow(app);
@@ -82,13 +98,13 @@ fn follow(app: AppHandle) {
             if MOVED.lock().ok().and_then(|m| *m).is_some() {
                 // A press on the dock starts a drag: one let go where the dock was placed was only a click, so it keeps following.
                 if mouse_down() { continue; }
-                match window.outer_position() { Ok(p) if Some((p.x, p.y)) == placed => { if let Ok(mut m) = MOVED.lock() { *m = None; } } _ => continue }
+                match at(&window) { Ok(p) if Some(p) == placed => { if let Ok(mut m) = MOVED.lock() { *m = None; } } _ => continue }
             }
             let (Ok(size), Ok(scale)) = (window.outer_size(), window.scale_factor()) else { break };
-            let Ok(at) = home(&app, &window, size.width as f64 / scale) else { continue };
-            if Some(at) != placed {
-                if let Ok(mut p) = PLACED.lock() { *p = Some(at); }
-                let _ = window.set_position(PhysicalPosition::new(at.0, at.1));
+            let Ok(to) = home(&app, &window, size.width as f64 / scale) else { continue };
+            if Some(to) != placed {
+                if let Ok(mut p) = PLACED.lock() { *p = Some(to); }
+                let _ = put(&window, to);
             }
         }
         RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -101,7 +117,7 @@ fn raise(window: &tauri::WebviewWindow) {
     if let Ok(h) = window.hwnd() { unsafe { let _ = SetWindowPos(windows::Win32::Foundation::HWND(h.0 as _), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
 }
 #[cfg(not(win))]
-fn raise(_: &tauri::WebviewWindow) {}
+fn raise(window: &tauri::WebviewWindow) { crate::shell::float(window); }
 
 /// The main mouse button is held (as drag_out.rs reads it, swapped buttons included).
 #[cfg(win)]
@@ -110,16 +126,14 @@ fn mouse_down() -> bool {
     unsafe { let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON }; GetAsyncKeyState(key.0 as i32) < 0 }
 }
 #[cfg(not(win))]
-// shortcut: unknown off Windows, so a press there pins the dock as before; read the button on the Mac when it gets the dock.
-fn mouse_down() -> bool { true }
+fn mouse_down() -> bool { crate::platform::mouse_down()[0] }
 
 /// The page starts a drag: from now on the dock stays where it is put (closing remembers the spot), unless the press was
 /// only a click (follow sees it let go where it was).
 #[tauri::command]
 pub fn prompter_dragged(app: AppHandle) -> Result<(), String> {
     let Some(window) = app.get_webview_window(LABEL) else { return Ok(()) };
-    let at = window.outer_position().map_err(crate::err)?;
-    *MOVED.lock().map_err(crate::err)? = Some((at.x, at.y));
+    *MOVED.lock().map_err(crate::err)? = Some(at(&window)?);
     Ok(())
 }
 
@@ -129,14 +143,14 @@ pub async fn prompter_home(app: AppHandle) -> Result<(), String> {
     *MOVED.lock().map_err(crate::err)? = None;
     let Some(window) = app.get_webview_window(LABEL) else { return Ok(()) };
     let width = window.outer_size().map_err(crate::err)?.width as f64 / window.scale_factor().map_err(crate::err)?;
-    let at = home(&app, &window, width)?;
-    *PLACED.lock().map_err(crate::err)? = Some(at);
-    window.set_position(PhysicalPosition::new(at.0, at.1)).map_err(crate::err)
+    let to = home(&app, &window, width)?;
+    *PLACED.lock().map_err(crate::err)? = Some(to);
+    put(&window, to)
 }
 
 /// The keys that steer reading from any app (Ctrl+Alt, then the key), registered only while reading.
 pub const KEYS: [(&str, u32); 8] = [("toggle", 0x50), ("back", 0x26), ("forward", 0x28), ("prev", 0x25), ("next", 0x27), ("faster", 0xBB), ("slower", 0xBD), ("close", 0x48)];
-#[cfg(win)]
+/// The thread that listens for them (on a Mac a number of its own, a new one each time).
 static KEY_THREAD: Mutex<Option<u32>> = Mutex::new(None);
 /// A script is being read (its keys are on). The panel page runs it, so the notch must not suspend or drop that page:
 /// the dock's buttons and the keys would reach a page that no longer runs.
@@ -172,7 +186,31 @@ pub fn prompter_keys(app: AppHandle, on: bool) -> Result<(), String> {
         Ok(())
     }
     #[cfg(not(win))]
-    { let _ = (app, on); Ok(()) }
+    {
+        // After the notch's own shortcut (1 and 2).
+        const FIRST: u32 = 10;
+        static ROUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        // One listener at a time takes the keys or gives them back.
+        static CHANGE: Mutex<()> = Mutex::new(());
+        let round = ROUND.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        *KEY_THREAD.lock().map_err(crate::err)? = on.then_some(round);
+        if !on { return Ok(()); }
+        std::thread::spawn(move || {
+            // The screen stays awake while a script is read.
+            let _awake = crate::shell::Awake::new();
+            // A key macOS will not give is skipped; the others still work. Ctrl (2) and Alt (1): Control and Option.
+            { let _one = CHANGE.lock(); for (i, (_, vk)) in KEYS.iter().enumerate() { if let Some(key) = crate::hotkeys::key_code(*vk) { crate::hotkeys::register(FIRST + i as u32, 2 | 1, key); } } }
+            let current = || KEY_THREAD.lock().is_ok_and(|k| *k == Some(round));
+            while current() {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                for (i, (cmd, _)) in KEYS.iter().enumerate() { for _ in 0..crate::hotkeys::take(FIRST + i as u32) { let _ = app.emit("prompter-cmd", serde_json::json!({"cmd": cmd})); } }
+            }
+            // Unless a newer listener has them now.
+            let _one = CHANGE.lock();
+            if KEY_THREAD.lock().is_ok_and(|k| k.is_none()) { for i in 0..KEYS.len() { crate::hotkeys::unregister(FIRST + i as u32); } }
+        });
+        Ok(())
+    }
 }
 
 /// What the script can be read from.

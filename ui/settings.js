@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const native = !!window.__TAURI__;
 const invoke = (command, args = {}) => native ? window.__TAURI__.core.invoke(command, args) : Promise.reject(new Error('Run Sora.exe to change settings'));
 const message = e => String(e?.message || e || 'Something went wrong.');
-let SECTIONS = ['general', 'notch', 'agent', 'meeting', 'chats'];
+const SECTIONS = ['general', 'notch', 'agent', 'meeting', 'chats'];
 
 // ---- window chrome and sections ----
 $('w-close').onclick = () => invoke('window_close').catch(() => window.close());
@@ -73,29 +73,37 @@ const keysLabel = value => {
   return parts.sort((a, b) => MAC_ORDER.indexOf(a) - MAC_ORDER.indexOf(b)).map(p => SYMBOL[p] || p).join('') + key;
 };
 const modsLabel = mods => MAC ? mods.map(m => SYMBOL[m]).join('') : mods.join(' + ');
-// Settings on a Mac: traffic lights on the left; no Beta features (Meeting, the chat apps); no Placement (the notch is
-// the camera's, or a capsule in the menu bar), edge handle or Game Mode; full screen is what hides the notch.
+// Settings on a Mac: the same options as on Windows. Only the window buttons (traffic lights on the left) and what macOS
+// itself calls things differ (the words for "this PC" are in i18n.js).
 if (MAC) {
   document.documentElement.classList.add('mac');
-  document.querySelector('.tab-set.adv')?.remove();
-  // The Mac's notch still has the older mascot: nothing to choose there.
-  SECTIONS = SECTIONS.filter(s => s !== 'meeting' && s !== 'chats');
-  // Inline, so the search filter (which sets .hidden on rows and groups) never brings them back.
-  const gone = el => el && el.style.setProperty('display', 'none', 'important');
-  // Placement, sizes and mascot: its own Size group (Small or Large) is added below instead.
-  const look = document.getElementById('look-title');
-  gone(look); gone(look?.nextElementSibling);
-  gone(document.getElementById('edge-toggle')?.closest('.row'));
-  gone(document.getElementById('game-mode-seg')?.closest('.row'));
-  gone(document.getElementById('hide-chat-toggle')?.closest('.group'));
-  const max = document.getElementById('maximize-toggle')?.closest('.row');
-  if (max) { max.querySelector('strong').textContent = 'Hide over full screen'; max.querySelector('.row-text').insertAdjacentHTML('beforeend', '<small>When an app or video fills the screen</small>'); }
-  const startup = document.getElementById('startup-toggle')?.closest('.row')?.querySelector('strong');
-  if (startup) startup.textContent = 'Open at login';
-  document.getElementById('panel-notch')?.setAttribute('data-sub', 'Shortcut, size and behavior.');
-  const seg = (id, label, find) => `<div class="row" data-find="${find}"><span class="row-text"><strong>${label}</strong></span><span class="seg" id="${id}" role="group" aria-label="${label}"><button type="button" data-v="small">Small</button><button type="button" data-v="large">Large</button></span></div>`;
-  document.getElementById('shortcut-record')?.closest('.group')?.insertAdjacentHTML('afterend', '<h2 class="group-title">Size</h2><div class="group">' +
-    seg('mac-notch-size', 'Notch', 'notch size small large') + seg('mac-notice-size', 'Notifications', 'notification size small large reminder') + '</div>');
+  $('startup-toggle').closest('.row').querySelector('strong').textContent = 'Open at login';
+  $('startup-toggle').setAttribute('aria-label', 'Open at login');
+  $('shortcut-record').textContent = keysLabel($('shortcut-record').textContent);
+  $('meeting-folder').textContent = 'Documents/Sora Recordings';
+  // What macOS lets an app do only after you allow it: all of it here, and where a feature needs it (src/mac/permissions.rs).
+  const allow = (group, what, name, why) => {
+    group.insertAdjacentHTML('beforeend', `<div class="row" data-find="macos permission privacy izin ${name.toLowerCase()}"><span class="row-text"><strong>${name}</strong><small>${why}</small></span><button class="button" type="button" data-allow="${what}" aria-label="Allow ${name}">Allow</button></div>`);
+    group.lastElementChild.querySelector('button').onclick = () => invoke('permission_ask', { what }).then(showAllowed).catch(() => {});
+  };
+  const SCREEN = ['screen', 'Screen & System Audio Recording'], MIC = ['microphone', 'Microphone', 'Records your voice in a call.'], DISK = ['disk', 'Full Disk Access', 'Shows chats from other apps. Not in the list? Press + and choose Sora.'];
+  $('general-status').insertAdjacentHTML('afterend', '<h2 class="group-title">macOS permissions</h2><div class="group" id="permissions"></div><p class="status">Switched on, but not Allowed here? Quit Sora and open it again.</p>');
+  allow($('permissions'), ...SCREEN, 'Knows the film, video or call you are in, and records calls.');
+  allow($('permissions'), ...MIC);
+  allow($('permissions'), ...DISK);
+  allow($('permissions'), 'accessibility', 'Accessibility', 'Types a dropped file’s path into Terminal.');
+  allow($('permissions'), 'network', 'Local Network', 'Finds phones and computers for Send.');
+  allow($('history-seg').closest('.group'), ...DISK);
+  allow($('meeting-folder-pick').closest('.group'), ...SCREEN, 'Records the sound of the call app.');
+  allow($('meeting-folder-pick').closest('.group'), ...MIC);
+  // macOS does not tell an app whether it may use the local network: that one only opens its page.
+  document.querySelectorAll('[data-allow=network]').forEach(b => { b.textContent = 'Open'; b.setAttribute('aria-label', 'Open Local Network'); });
+  const showAllowed = () => invoke('permissions_state').then(now => {
+    document.querySelectorAll('[data-allow]').forEach(b => { if (b.dataset.allow in now) { b.disabled = !!now[b.dataset.allow]; b.textContent = b.disabled ? 'Allowed' : 'Allow'; } });
+  }).catch(() => {});
+  showAllowed();
+  // Allowed in System Settings, seen here.
+  setInterval(() => { if (!document.hidden && document.querySelector('[data-allow]:not([data-allow=network]):not(:disabled)')) showAllowed(); }, 2000);
 }
 // kind "notch": Ctrl first, optionally Alt or Shift (a Mac: Command or Control, Option and Shift as wished).
 function startRecording(button, kind, capture, done, statusEl, current) {
@@ -246,7 +254,6 @@ function showDesktop(snapshot) {
   $('hide-chat-toggle').checked = !!desktop.hide_chat_text;
   setSeg($('game-mode-seg'), desktop.game_mode);
   setSeg($('position-seg'), desktop.notch_position || 'center');
-  if ($('mac-notch-size')) { setSeg($('mac-notch-size'), (desktop.notch_size ?? 100) >= 70 ? 'large' : 'small'); setSeg($('mac-notice-size'), desktop.notice_size === 'large' ? 'large' : 'small'); }
   for (const [id, key] of SIZES) if (!heldSliders.has(id + '-input')) { $(id + '-input').value = desktop[key] ?? desktop.notch_size ?? 100; $(id + '-out').textContent = $(id + '-input').value + '%'; }
   setSeg($('display-seg'), desktop.notch_display || 'primary');
   setSeg($('meeting-lang-seg'), desktop.meeting_language || 'auto');
@@ -288,10 +295,6 @@ async function saveDesktop(change = {}) {
 ['head', 'sleep'].forEach(k => $('mascot-' + k).onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ mascot: { ...mascotNow(), [k]: k === 'sleep' ? Number(b.dataset.v) : b.dataset.v } }); });
 $('meeting-lang-seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ meeting_language: b.dataset.v }); };
 $('game-mode-seg').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ game_mode: b.dataset.v }); };
-if ($('mac-notch-size')) {
-  $('mac-notch-size').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ notch_size: b.dataset.v === 'large' ? 100 : 40 }); };
-  $('mac-notice-size').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ notice_size: b.dataset.v }); };
-}
 [['position-seg', 'notch_position'], ['display-seg', 'notch_display']].forEach(([id, key]) =>
   $(id).onclick = e => { const b = e.target.closest('button[data-v]'); if (b && desktop) saveDesktop({ [key]: b.dataset.v }); });
 $('shortcut-record').onclick = () => startRecording($('shortcut-record'), 'notch', on => invoke('set_shortcut_capture', { capturing: on }), value => saveDesktop({ shortcut: value }), $('desktop-status'), () => desktop?.shortcut || '');

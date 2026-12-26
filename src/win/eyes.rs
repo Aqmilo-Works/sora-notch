@@ -1,6 +1,6 @@
 //! The mascot's eyes: two white shapes and no mouth, so every expression is in their size, their lids and where the
 //! (unseen) head they sit on is turned. They never follow the pointer; small glances of their own keep them alive.
-//! Springs, lids and gaze follow visi (MIT, see THIRD-PARTY-NOTICES.md); the eyes' shape and the numbers below are Sora's.
+//! Springs, lids and gaze follow visi (MIT, see NOTICES.md); the eyes' shape and the numbers below are Sora's.
 //! Units: the mascot's 160 x 70 face, from its middle, y down. Study: docs/RISET-MASKOT-VISI.md.
 
 use std::f32::consts::{PI, TAU};
